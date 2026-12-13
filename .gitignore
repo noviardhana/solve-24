@@ -1,0 +1,73 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# JavaScript / Node.js
+node_modules/
+npm-debug.log*
+# Node SEA preparation blob
+*.blob
+
+# C++
+*.o
+*.obj
+*.gch
+*.out
+
+# Rust
+target/
+*.rlib
+
+# Swift
+.build/
+*.swiftmodule
+*.swiftdoc
+*.dSYM/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+Rplots.pdf
+
+# Windows build output
+*.exe
+*.pdb
+*.lib
+*.exp
+# generated launcher (see README)
+solver-basic/solve24_basic_R.bat
+
+# Linux/macOS binaries (no extension)
+/solver/solve24
+/solver/solve24_cpp
+/solver/solve24_rs
+/solver/solve24_swift
+/solver-basic/solve24_basic
+/solver-basic/solve24_basic_cpp
+/solver-basic/solve24_basic_rs
+/solver-basic/solve24_basic_swift
+/analisis/analisis24_cpp
+/analisis/analisis24_rs
+/analisis/analisis24_swift
+
+# Analysis output: only hasil_py is tracked (ANALYSIS.md uses its charts)
+/analisis/hasil/hasil_*/
+!/analisis/hasil/hasil_py/
+
+# Secrets and local config
+.env
+.streamlit/secrets.toml
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

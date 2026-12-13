@@ -1,0 +1,5 @@
+{
+    "main": "solve24_basic.js",
+    "output": "solve24_basic_js.exe",
+    "disableExperimentalSEAWarning": true
+}
