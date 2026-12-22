@@ -13,7 +13,7 @@ Combine four cards (1–13; A = 1, J = 11, Q = 12, K = 13) into an expression th
 ├── solver/              # Extended solver: solve24.{py,js,cpp,rs,swift,R}
 ├── solver-basic/        # Basic solver: solve24_basic.{py,js,cpp,rs,swift,R}, sea-config.json
 ├── analisis/            # Analysis: analisis24.{py,js,cpp,rs,swift,R}
-├── analisis/hasil/      # Analysis output: hasil_{py,js,cpp,rs,swift,r}/
+├── hasil/               # Analysis output: hasil_{py,js,cpp,rs,swift,r}/
 ├── bench_solver.py      # Solver benchmark (all languages)
 ├── distribusi24.py      # Solvable hands and solutions per card value
 ├── app.py               # Streamlit dashboard
@@ -80,13 +80,9 @@ g++ -O2 -std=c++17 analisis/analisis24.cpp -o analisis/analisis24_cpp.exe
 rustc -O analisis/analisis24.rs -o analisis/analisis24_rs.exe
 swiftc -O analisis/analisis24.swift -o analisis/analisis24_swift.exe
 
-cd analisis
-
-./analisis24_cpp.exe
-./analisis24_rs.exe
-./analisis24_swift.exe
-
-cd ..
+./analisis/analisis24_cpp.exe
+./analisis/analisis24_rs.exe
+./analisis/analisis24_swift.exe
 ```
 
 | Option | Description | Default |
@@ -94,7 +90,7 @@ cd ..
 | `--bobot dek` / `seragam` | Weight by 52-card deck / equal weight per hand type | `dek` |
 | `--maks N` | Highest card value (1–100) | `13` |
 | `--target N` | Main target, highlighted on chart 3 | `24` |
-| `--folder NAME` | Output folder | `analisis/hasil/hasil_<lang>` |
+| `--folder NAME` | Output folder | `hasil/hasil_<lang>` |
 | `--tanpa-grafik` | Skip charts | |
 
 Each output folder contains:
@@ -109,8 +105,8 @@ Each output folder contains:
 
 ```powershell
 npm install sharp                  # once
-node svg2png.js                    # every folder in analisis/hasil/
-node svg2png.js analisis/hasil/hasil_js     # one folder
+node svg2png.js                    # every folder in hasil/
+node svg2png.js hasil/hasil_js     # one folder
 ```
 
 ## Dashboard
@@ -120,7 +116,7 @@ py -m pip install streamlit pandas
 py -m streamlit run app.py
 ```
 
-Reads `analisis/hasil/` and any of its subfolders that contain `tangan.csv`. Run an analysis first.
+Reads `hasil/` and any of its subfolders that contain `tangan.csv`. Run an analysis first.
 
 ## Standalone Executables
 
@@ -250,12 +246,12 @@ Mean time per hand type over all 1,820 hands.
 
 | Rank | Language | Mean (ms) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|
-| 1 | C++ | 7.35 | 1.00× | 100.0% |
-| 2 | JavaScript | 7.49 | 1.02× | 98.1% |
-| 3 | Rust | 10.67 | 1.45× | 68.9% |
-| 4 | Swift | 11.70 | 1.59× | 62.8% |
-| 5 | Python | 80.00 | 10.88× | 9.2% |
-| 6 | R | 822.00 | 111.84× | 0.9% |
+| 1 | C++ | 6.58 | 1.00× | 100.0% |
+| 2 | JavaScript | 6.66 | 1.01× | 98.8% |
+| 3 | Rust | 7.95 | 1.21× | 82.8% |
+| 4 | Swift | 9.96 | 1.51× | 66.1% |
+| 5 | Python | 64.77 | 9.84× | 10.2% |
+| 6 | R | 561.38 | 85.32× | 1.2% |
 
 Timings depend on the machine. The two tables measure different workloads and are not comparable.
 

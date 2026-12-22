@@ -2,9 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 
-const DASAR = path.join(__dirname, 'analisis', 'hasil');
+const DASAR = path.join(__dirname, 'hasil');
 
-// Tanpa argumen: semua folder di dalam analisis/hasil/. Dengan argumen: folder itu saja.
+// Tanpa argumen: semua folder di dalam hasil/. Dengan argumen: folder itu saja.
 function daftarFolder() {
     if (process.argv[2]) return [process.argv[2]];
     const sub = fs.readdirSync(DASAR, { withFileTypes: true })

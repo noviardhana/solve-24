@@ -1,7 +1,7 @@
 """Streamlit dashboard for the 24 Game analysis results.
 
 Run  :  streamlit run app.py
-Reads:  analisis/hasil/<folder>/tangan.csv, charts (.png/.svg), and ringkasan*.txt
+Reads:  hasil/<folder>/tangan.csv, charts (.png/.svg), and ringkasan*.txt
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def show(chart) -> None:
 
 
 def find_folders() -> list[Path]:
-    root = BASE / "analisis" / "hasil"
+    root = BASE / "hasil"
     candidates = [root, *root.iterdir()] if root.is_dir() else []
     found = [p for p in candidates if p.is_dir() and (p / "tangan.csv").exists()]
     return sorted(found, key=lambda p: (p.name != "hasil_py", p.name))

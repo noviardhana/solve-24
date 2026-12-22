@@ -29,6 +29,6 @@ Jenis tangan: 1820 | solvable untuk 24: 1362 jenis; berbobot 80.5%
   pola     : semua beda: 84.9% solvable (muncul 67.61%), satu pasang: 72.1% solvable (muncul 30.42%), dua pasang: 57.7% solvable (muncul 1.04%), tiga kembar: 55.1% solvable (muncul 0.92%), empat kembar: 38.5% solvable (muncul 0.00%)
 
 [7] Komputasi (per jenis tangan, tanpa bobot)
-  solvable        rata-rata 78.23 ms, maks 631.13 ms, panggilan rata-rata 4524
-  tidak solvable  rata-rata 85.29 ms, maks 655.61 ms, panggilan rata-rata 4495
-  semua           rata-rata 80.00 ms, maks 655.61 ms, panggilan rata-rata 4517
+  solvable        rata-rata 64.80 ms, maks 368.83 ms, panggilan rata-rata 4524
+  tidak solvable  rata-rata 64.69 ms, maks 208.34 ms, panggilan rata-rata 4495
+  semua           rata-rata 64.77 ms, maks 368.83 ms, panggilan rata-rata 4517

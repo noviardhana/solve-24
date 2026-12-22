@@ -25,7 +25,7 @@ Percentages are weighted by how often a hand appears in a deck, except analysis 
 | 4 | Operator usage | `−` is required in 55.6% of solvable hands |
 | 5 | Solution complexity | 56.9% of simplest solutions need 2 parenthesis pairs |
 | 6 | Card range and repeats | Range 1–9: 90.6%; four of a kind: 38.5% |
-| 7 | Computational cost | 4,517 recursive calls per hand type; average 7.35 ms (C++) to 822.00 ms (R) |
+| 7 | Computational cost | 4,517 recursive calls per hand type; average 6.58 ms (C++) to 561.38 ms (R) |
 
 ## 1. Hand Difficulty
 
@@ -35,7 +35,7 @@ Number of unique solutions per hand.
 - Solvable hands average 2.7 unique solutions.
 - Maximum: 12 solutions (hand `1 5 7 12`).
 
-![Unique solutions per hand](analisis/hasil/hasil_py/1_kesulitan.png)
+![Unique solutions per hand](hasil/hasil_py/1_kesulitan.png)
 
 ## 2. Fraction-Only Hands
 
@@ -44,7 +44,7 @@ Hands that can only be solved through fractional intermediate values.
 - 16 hand types: 0.8% of solvable hands by weight (1.2% = 16 / 1,362 unweighted).
 - Cards with the highest share: 5 (1.3%), 1 (1.2%), 4 (1.0%).
 
-![Hands requiring fractions](analisis/hasil/hasil_py/2_pecahan.png)
+![Hands requiring fractions](hasil/hasil_py/2_pecahan.png)
 
 ## 3. Solvability by Target (1–100)
 
@@ -52,7 +52,7 @@ Hands that can only be solved through fractional intermediate values.
 - Highest: 2 (97.9%), 3 (94.2%), 4 (92.8%), 6 (90.8%), 5 (89.5%).
 - Lowest: 93 (30.0%), 95 (29.0%), 94 (27.2%), 89 (26.6%), 97 (24.5%).
 
-![Solvability per target](analisis/hasil/hasil_py/3_target.png)
+![Solvability per target](hasil/hasil_py/3_target.png)
 
 ## 4. Operator Usage
 
@@ -65,7 +65,7 @@ Percentages are of solvable hands.
 | * | 35.2% | 57.4% | 42.6% |
 | / | 9.3% | 88.2% | 11.8% |
 
-![Operator usage](analisis/hasil/hasil_py/4_operator.png)
+![Operator usage](hasil/hasil_py/4_operator.png)
 
 ## 5. Solution Complexity
 
@@ -83,7 +83,7 @@ For the simplest solution of each solvable hand.
 | 2 levels | 74.5% |
 | 3 levels | 19.5% |
 
-![Solution complexity](analisis/hasil/hasil_py/5_kompleksitas.png)
+![Solution complexity](hasil/hasil_py/5_kompleksitas.png)
 
 ## 6. Card Range and Repeated Cards
 
@@ -105,7 +105,7 @@ For the simplest solution of each solvable hand.
 | Three of a kind | 55.1% | 0.92% |
 | Four of a kind | 38.5% | <0.01% |
 
-![Card range and repeated cards](analisis/hasil/hasil_py/6_jangkauan.png)
+![Card range and repeated cards](hasil/hasil_py/6_jangkauan.png)
 
 ## 7. Computational Cost
 
@@ -113,12 +113,12 @@ Per hand type, unweighted, fastest first.
 
 | Implementation | Solvable avg. | Unsolvable avg. | Overall average | Maximum | vs C++ |
 |---|---:|---:|---:|---:|---:|
-| C++ | 7.47 ms | 7.00 ms | 7.35 ms | 83.82 ms | 1.0x |
-| JavaScript | 7.51 ms | 7.40 ms | 7.49 ms | 37.97 ms | 1.0x |
-| Rust | 10.85 ms | 10.16 ms | 10.67 ms | 60.37 ms | 1.5x |
-| Swift | 11.67 ms | 11.79 ms | 11.70 ms | 104.89 ms | 1.6x |
-| Python | 78.23 ms | 85.29 ms | 80.00 ms | 655.61 ms | 10.9x |
-| R | 825.37 ms | 811.97 ms | 822.00 ms | 8,880.00 ms | 111.8x |
+| C++ | 6.53 ms | 6.72 ms | 6.58 ms | 16.18 ms | 1.0x |
+| JavaScript | 6.62 ms | 6.75 ms | 6.66 ms | 35.65 ms | 1.0x |
+| Rust | 7.93 ms | 8.04 ms | 7.95 ms | 32.83 ms | 1.2x |
+| Swift | 10.01 ms | 9.80 ms | 9.96 ms | 38.71 ms | 1.5x |
+| Python | 64.80 ms | 64.69 ms | 64.77 ms | 368.83 ms | 9.8x |
+| R | 562.98 ms | 556.64 ms | 561.38 ms | 1,810.00 ms | 85.3x |
 
 Average recursive calls are consistent across implementations:
 
@@ -132,15 +132,15 @@ Average recursive calls are consistent across implementations:
 - Execution times depend on the machine and runtime environment, so these figures represent the supplied runs rather than universal benchmarks.
 - Average times are similar between solvable and unsolvable hands in each implementation.
 
-![Computational cost](analisis/hasil/hasil_py/7_komputasi.png)
+![Computational cost](hasil/hasil_py/7_komputasi.png)
 
 ## Output Files
 
 | File | Content |
 |---|---|
-| `analisis/hasil/hasil_*/1_…7_*.png` or `.svg` | Charts: PNG from Python and R; SVG from JavaScript, C++, Rust, and Swift (convert with `svg2png.js`) |
-| `analisis/hasil/hasil_*/tangan.csv` | Per-hand data |
-| `analisis/hasil/hasil_*/ringkasan_*.txt` | Full text summary, one per language |
+| `hasil/hasil_*/1_…7_*.png` or `.svg` | Charts: PNG from Python and R; SVG from JavaScript, C++, Rust, and Swift (convert with `svg2png.js`) |
+| `hasil/hasil_*/tangan.csv` | Per-hand data |
+| `hasil/hasil_*/ringkasan_*.txt` | Full text summary, one per language |
 
 `tangan.csv` columns: `tangan` (hand), `bobot` (weight), `jumlah_solusi` (number of solutions), `hanya_pecahan` (fraction-only), `kurung_min` (minimum parentheses), `kedalaman_min` (minimum depth), `waktu_ms` (time in ms), `panggilan` (recursive calls).
 
