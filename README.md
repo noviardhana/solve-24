@@ -121,7 +121,7 @@ node svg2png.js                    # every folder in hasil/
 node svg2png.js hasil/hasil_js     # one folder
 ```
 
-## 🖥️ Dashboard
+## 📺 Dashboard
 
 ```powershell
 py -m pip install streamlit pandas

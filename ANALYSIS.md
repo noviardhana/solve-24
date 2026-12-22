@@ -123,7 +123,7 @@ For the simplest solution of each solvable hand.
 
 ![Card range and repeated cards](hasil/hasil_py/6_jangkauan.png)
 
-## 7. ⏱️ Computational Cost
+## 7. ⌛ Computational Cost
 
 Per hand type, unweighted, fastest first.
 
