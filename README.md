@@ -222,12 +222,27 @@ Target 24, cards 1–13, deck weighting: **1,362 of 1,820** hands are solvable (
 
 | Rank | Language | Median (s) | Min–max (s) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|---:|
-| 1 | Rust | 0.94 | 0.93–1.00 | 1.00× | 100.0% |
-| 2 | C++ | 1.02 | 1.00–1.09 | 1.09× | 92.2% |
-| 3 | JavaScript | 1.33 | 1.27–1.54 | 1.41× | 70.7% |
-| 4 | Swift | 1.35 | 1.32–1.43 | 1.44× | 69.6% |
-| 5 | Python | 8.41 | 8.30–8.56 | 8.95× | 11.2% |
-| 6 | R | 74.94 | 47.04–110.02 | 79.72× | 1.3% |
+| 1 | Rust | 1.10 | 1.06–1.24 | 1.00× | 100.0% |
+| 2 | C++ | 1.19 | 1.17–1.33 | 1.08× | 92.4% |
+| 3 | JavaScript | 1.64 | 1.49–1.88 | 1.49× | 67.1% |
+| 4 | Swift | 1.79 | 1.54–1.89 | 1.63× | 61.5% |
+| 5 | Python | 10.56 | 10.21–11.08 | 9.60× | 10.4% |
+| 6 | R | 62.99 | 61.11–82.03 | 57.26× | 1.7% |
+
+#### Consistency
+
+**Spread** is (max − min) / median of the latest session (lower is more consistent). **Change** is the latest median compared with the previous session.
+
+| Language | Spread | Previous median (s) | Latest median (s) | Change |
+|---|---:|---:|---:|---:|
+| Rust | 16.4% | 1.01 | 1.10 | +8.9% |
+| C++ | 13.4% | 1.07 | 1.19 | +11.2% |
+| JavaScript | 23.8% | 1.81 | 1.64 | -9.4% |
+| Swift | 19.6% | 1.62 | 1.79 | +10.5% |
+| Python | 8.2% | 11.09 | 10.56 | -4.8% |
+| R | 33.2% | 75.45 | 62.99 | -16.5% |
+
+Rust was faster than C++ in both sessions. JavaScript and Swift swapped places between sessions, so their order is not settled.
 
 ### Analysis
 
