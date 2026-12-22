@@ -19,6 +19,7 @@ Results from the Python, JavaScript, C++, Rust, Swift, and R implementations usi
 | Hands analyzed | 1,820 distinct four-card hands |
 | Card range | 1–13 |
 | Main target | 24 |
+| Operators | `+ - * /` only |
 | Weighting | 52-card deck (each value has 4 physical cards) |
 | Solvable hands | **1,362 of 1,820** |
 | Solvable share (weighted) | **80.5%** |
@@ -76,7 +77,7 @@ Hands that can only be solved through fractional intermediate values.
 
 ## 4. 🔧 Operator Usage
 
-Percentages are of solvable hands.
+Percentages are of solvable hands. "Share of usage" is counted from the canonical form of each unique solution, so `/ 1`, for example, counts as `*`.
 
 | Operator | Share of usage | Solvable without it | Required | |
 |:---:|---:|---:|---:|:---|
@@ -89,7 +90,7 @@ Percentages are of solvable hands.
 
 ## 5. 🌳 Solution Complexity
 
-For the simplest solution of each solvable hand.
+For the simplest solution of each solvable hand. Every nested operation counts as one parenthesis pair, including parentheses that are not mathematically required, such as `(2 * 3) + 4`.
 
 | Minimum parenthesis pairs | Share |
 |---|---|
@@ -167,5 +168,5 @@ Average recursive calls are consistent across implementations:
 ## 📝 Notes
 
 - Sections 1–6 are identical across all six summaries. Only the timings in section 7 differ; the recursive-call counts are the same.
-- Before the speed-up, the six `tangan.csv` files were identical for all 1,820 hands, except `waktu_ms`. With the new code, this has been checked for Python, JavaScript, C++, and Rust.
+- Before the speed-up, the six `tangan.csv` files were identical for all 1,820 hands, except `waktu_ms`.
 - The chart images above are the PNG files from the Python run. R also writes PNG; JavaScript, C++, Rust, and Swift write SVG.
