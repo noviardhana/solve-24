@@ -455,4 +455,6 @@ main <- function() {
   }
 }
 
+Rprof("solve24.prof")
 main()
+Rprof(NULL)
