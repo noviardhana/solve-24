@@ -40,8 +40,6 @@ const BINER: [&str; 12] = ["tambah", "kurang", "kali", "bagi", "pangkat", "modul
                            "fpb", "kpk", "xor", "dan", "atau", "gabung"];
 const UNARY: [&str; 4] = ["faktorial", "akar", "floor", "ceil"];
 const DASAR: [&str; 4] = ["tambah", "kurang", "kali", "bagi"];
-const KOMUTATIF_ASOSIATIF: [&str; 7] = ["tambah", "kali", "fpb", "kpk", "xor", "dan", "atau"];
-const ATOMIK: [&str; 7] = ["gabung", "faktorial", "akar", "floor", "ceil", "fpb", "kpk"];
 
 const BATAS_NILAI: i128 = 10_000_000;
 const MAKS_EKSPONEN: i128 = 10;
@@ -51,23 +49,47 @@ fn semua() -> Vec<&'static str> {
     BINER.iter().chain(UNARY.iter()).copied().collect()
 }
 
-fn simbol(op: &str) -> &'static str {
-    match op {
-        "tambah" => "+",
-        "kurang" => "-",
-        "kali" => "*",
-        "bagi" => "/",
-        "pangkat" => "^",
-        "modulo" => "%",
-        "xor" => "xor",
-        "dan" => "&",
-        "atau" => "|",
-        _ => unreachable!("operator tanpa simbol: {}", op),
+/// Operator sebagai enum agar perbandingan murah. Urutan sama dengan BINER lalu UNARY.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op { Tambah, Kurang, Kali, Bagi, Pangkat, Modulo, Fpb, Kpk, Xor, Dan, Atau, Gabung,
+          Faktorial, Akar, Floor, Ceil }
+
+const SEMUA_OP: [Op; 16] = [Op::Tambah, Op::Kurang, Op::Kali, Op::Bagi, Op::Pangkat, Op::Modulo,
+    Op::Fpb, Op::Kpk, Op::Xor, Op::Dan, Op::Atau, Op::Gabung,
+    Op::Faktorial, Op::Akar, Op::Floor, Op::Ceil];
+
+impl Op {
+    fn nama(self) -> &'static str {
+        let i = self as usize;
+        if i < BINER.len() { BINER[i] } else { UNARY[i - BINER.len()] }
+    }
+
+    fn is_unary(self) -> bool {
+        matches!(self, Op::Faktorial | Op::Akar | Op::Floor | Op::Ceil)
+    }
+
+    fn is_atomik(self) -> bool {
+        self.is_unary() || matches!(self, Op::Gabung | Op::Fpb | Op::Kpk)
     }
 }
 
-fn komutatif(op: &str) -> bool {
-    KOMUTATIF_ASOSIATIF.contains(&op)
+fn simbol(op: Op) -> &'static str {
+    match op {
+        Op::Tambah => "+",
+        Op::Kurang => "-",
+        Op::Kali => "*",
+        Op::Bagi => "/",
+        Op::Pangkat => "^",
+        Op::Modulo => "%",
+        Op::Xor => "xor",
+        Op::Dan => "&",
+        Op::Atau => "|",
+        _ => unreachable!("operator tanpa simbol: {}", op.nama()),
+    }
+}
+
+fn komutatif(op: Op) -> bool {
+    matches!(op, Op::Tambah | Op::Kali | Op::Fpb | Op::Kpk | Op::Xor | Op::Dan | Op::Atau)
 }
 
 // ---------------------------------------------------------------- pecahan ------
@@ -200,13 +222,13 @@ fn hitung_pangkat(a: &Frac, b: &Frac) -> Option<Frac> {
 }
 
 /// Hitung `a op b`; None jika tidak valid.
-fn hitung_biner(op: &str, a: &Frac, b: &Frac) -> Option<Frac> {
+fn hitung_biner(op: Op, a: &Frac, b: &Frac) -> Option<Frac> {
     match op {
-        "tambah" => return a.tambah(b),
-        "kurang" => return a.kurang(b),
-        "kali" => return a.kali(b),
-        "bagi" => return a.bagi(b),
-        "pangkat" => return hitung_pangkat(a, b),
+        Op::Tambah => return a.tambah(b),
+        Op::Kurang => return a.kurang(b),
+        Op::Kali => return a.kali(b),
+        Op::Bagi => return a.bagi(b),
+        Op::Pangkat => return hitung_pangkat(a, b),
         _ => {}
     }
     // Operator lain butuh bilangan bulat >= 0.
@@ -215,29 +237,29 @@ fn hitung_biner(op: &str, a: &Frac, b: &Frac) -> Option<Frac> {
     }
     let (i, j) = (a.n, b.n);
     match op {
-        "modulo" if j > 0 => Frac::bulat(i % j),
-        "fpb" | "kpk" if i != 0 && j != 0 => {
+        Op::Modulo if j > 0 => Frac::bulat(i % j),
+        Op::Fpb | Op::Kpk if i != 0 && j != 0 => {
             let g = fpb_int(i, j);
-            if op == "fpb" { Frac::bulat(g) } else { Frac::bulat((i / g).checked_mul(j)?) }
+            if op == Op::Fpb { Frac::bulat(g) } else { Frac::bulat((i / g).checked_mul(j)?) }
         }
-        "xor" => Frac::bulat(i ^ j),
-        "dan" => Frac::bulat(i & j),
-        "atau" => Frac::bulat(i | j),
+        Op::Xor => Frac::bulat(i ^ j),
+        Op::Dan => Frac::bulat(i & j),
+        Op::Atau => Frac::bulat(i | j),
         _ => None,
     }
 }
 
 /// Hitung operator unary `op` pada `a`; None jika tidak valid atau sepele.
-fn hitung_unary(op: &str, a: &Frac) -> Option<Frac> {
+fn hitung_unary(op: Op, a: &Frac) -> Option<Frac> {
     match op {
-        "faktorial" => {
+        Op::Faktorial => {
             if a.is_bulat() && (3..=MAKS_FAKTORIAL).contains(&a.n) {
                 Frac::bulat((1..=a.n).product())
             } else {
                 None
             }
         }
-        "akar" => {
+        Op::Akar => {
             if a.n <= 0 || a.is_satu() {
                 return None;
             }
@@ -249,7 +271,7 @@ fn hitung_unary(op: &str, a: &Frac) -> Option<Frac> {
             if a.is_bulat() {
                 None
             } else {
-                Frac::bulat(if op == "floor" { a.lantai() } else { a.atap() })
+                Frac::bulat(if op == Op::Floor { a.lantai() } else { a.atap() })
             }
         }
     }
@@ -259,20 +281,20 @@ fn hitung_unary(op: &str, a: &Frac) -> Option<Frac> {
 
 struct Node {
     nilai: Frac,
-    op: Option<&'static str>,
+    op: Option<Op>,
     operand: Vec<Rc<Node>>,
     teks: String,
 }
 
 type N = Rc<Node>;
 
-fn node(nilai: Frac, op: Option<&'static str>, operand: Vec<N>, teks: String) -> N {
+fn node(nilai: Frac, op: Option<Op>, operand: Vec<N>, teks: String) -> N {
     Rc::new(Node { nilai, op, operand, teks })
 }
 
 /// Teks node, diberi kurung jika bukan bentuk atomik atau berupa angka negatif.
 fn kurung(n: &Node) -> String {
-    let atomik = n.op.map_or(true, |op| ATOMIK.contains(&op));
+    let atomik = n.op.map_or(true, |op| op.is_atomik());
     if atomik && !n.teks.starts_with('-') { n.teks.clone() } else { format!("({})", n.teks) }
 }
 
@@ -280,9 +302,9 @@ fn kurung(n: &Node) -> String {
 ///
 /// Operator komutatif sekaligus asosiatif diratakan dan diurutkan agar ekspresi
 /// setara (a+b dan b+a, (a+b)+c dan a+(b+c)) memiliki teks yang sama.
-fn gabung(op: &'static str, x: &N, y: &N) -> Option<N> {
-    if op == "gabung" {
-        let boleh = |t: &N| matches!(t.op, None | Some("gabung"));
+fn gabung(op: Op, x: &N, y: &N) -> Option<N> {
+    if op == Op::Gabung {
+        let boleh = |t: &N| matches!(t.op, None | Some(Op::Gabung));
         if !boleh(x) || !boleh(y) {
             return None;
         }
@@ -291,7 +313,7 @@ fn gabung(op: &'static str, x: &N, y: &N) -> Option<N> {
         if v > BATAS_NILAI {
             return None;
         }
-        return Some(node(Frac::bulat(v)?, Some("gabung"), vec![x.clone(), y.clone()], teks));
+        return Some(node(Frac::bulat(v)?, Some(Op::Gabung), vec![x.clone(), y.clone()], teks));
     }
 
     let nilai = hitung_biner(op, &x.nilai, &y.nilai)?;
@@ -308,9 +330,9 @@ fn gabung(op: &'static str, x: &N, y: &N) -> Option<N> {
             }
         }
         anak.sort_by(|a, b| a.teks.cmp(&b.teks));
-        let teks = if op == "fpb" || op == "kpk" {
+        let teks = if op == Op::Fpb || op == Op::Kpk {
             let isi: Vec<&str> = anak.iter().map(|t| t.teks.as_str()).collect();
-            format!("{}({})", op, isi.join(", "))
+            format!("{}({})", op.nama(), isi.join(", "))
         } else {
             let isi: Vec<String> = anak.iter().map(|t| kurung(t)).collect();
             isi.join(&format!(" {} ", simbol(op)))
@@ -326,9 +348,9 @@ fn gabung(op: &'static str, x: &N, y: &N) -> Option<N> {
 /// Kembalikan `n` beserta variannya setelah dikenai satu operator unary.
 ///
 /// Node yang sudah berupa hasil unary tidak ditumpuk lagi.
-fn varian(n: &N, unary: &[&'static str]) -> Vec<N> {
+fn varian(n: &N, unary: &[Op]) -> Vec<N> {
     let mut hasil = vec![n.clone()];
-    if n.op.is_some_and(|op| UNARY.contains(&op)) {
+    if n.op.is_some_and(|op| op.is_unary()) {
         return hasil;
     }
     for &op in unary {
@@ -337,9 +359,9 @@ fn varian(n: &N, unary: &[&'static str]) -> Vec<N> {
                 continue;
             }
             let teks = match op {
-                "faktorial" => format!("{}!", kurung(n)),
-                "akar" => format!("sqrt({})", n.teks),
-                _ => format!("{}({})", op, n.teks),
+                Op::Faktorial => format!("{}!", kurung(n)),
+                Op::Akar => format!("sqrt({})", n.teks),
+                _ => format!("{}({})", op.nama(), n.teks),
             };
             hasil.push(node(nilai, Some(op), vec![n.clone()], teks));
         }
@@ -419,16 +441,16 @@ fn faktor(b: Bentuk, pangkat: i8, keluar: &mut Vec<(i8, Bentuk)>) -> bool {
 /// Bentuk kanonik dari node ekspresi.
 fn bentuk(n: &Node) -> Bentuk {
     let mut bagian = Vec::new();
-    if matches!(n.op, Some("tambah" | "kurang")) {
+    if matches!(n.op, Some(Op::Tambah | Op::Kurang)) {
         for (i, t) in n.operand.iter().enumerate() {
-            suku(bentuk(t), if n.op == Some("kurang") && i > 0 { -1 } else { 1 }, &mut bagian);
+            suku(bentuk(t), if n.op == Some(Op::Kurang) && i > 0 { -1 } else { 1 }, &mut bagian);
         }
         return rangkai_jumlah(n.nilai, bagian);
     }
-    if matches!(n.op, Some("kali" | "bagi")) {
+    if matches!(n.op, Some(Op::Kali | Op::Bagi)) {
         let mut neg = false;
         for (i, t) in n.operand.iter().enumerate() {
-            neg ^= faktor(bentuk(t), if n.op == Some("bagi") && i > 0 { -1 } else { 1 }, &mut bagian);
+            neg ^= faktor(bentuk(t), if n.op == Some(Op::Bagi) && i > 0 { -1 } else { 1 }, &mut bagian);
         }
         for (e, t) in &mut bagian {
             if t.nilai.n == t.nilai.d {
@@ -438,13 +460,13 @@ fn bentuk(n: &Node) -> Bentuk {
         return rangkai('P', n.nilai, bagian, '*', '/', neg && n.nilai.n != 0);
     }
     let kunci = match n.op {
-        None | Some("gabung") => n.teks.clone(),
+        None | Some(Op::Gabung) => n.teks.clone(),
         Some(op) => {
             let mut args: Vec<String> = n.operand.iter().map(|t| kunci_unik(&bentuk(t))).collect();
             if komutatif(op) {
                 args.sort();
             }
-            format!("{}({})", op, args.join(","))
+            format!("{}({})", op.nama(), args.join(","))
         }
     };
     Bentuk { jenis: 'a', nilai: n.nilai, kunci, bagian: Vec::new(), neg: false }
@@ -462,8 +484,8 @@ fn simpan(hasil: &mut HashMap<String, String>, n: &Node) {
 
 struct Pencari {
     target: Frac,
-    biner: Vec<&'static str>,
-    unary: Vec<&'static str>,
+    biner: Vec<Op>,
+    unary: Vec<Op>,
     maks_solusi: usize,
     hasil: HashMap<String, String>, // bentuk kanonik -> teks terpendek
     dilihat: HashSet<String>,
@@ -472,12 +494,12 @@ struct Pencari {
 
 impl Pencari {
     /// Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
-    fn layak(&self, op: &str, x: &N, y: &N) -> bool {
-        if op == "gabung" {
+    fn layak(&self, op: Op, x: &N, y: &N) -> bool {
+        if op == Op::Gabung {
             return true;
         }
         hitung_biner(op, &x.nilai, &y.nilai).is_some_and(|v| {
-            v == self.target || self.unary.iter().any(|u| hitung_unary(u, &v) == Some(self.target))
+            v == self.target || self.unary.iter().any(|u| hitung_unary(*u, &v) == Some(self.target))
         })
     }
 
@@ -530,8 +552,8 @@ fn solve24(kartu: &[i128], target: i128, operator: &[&'static str], maks_solusi:
     let Some(target) = Frac::bulat(target) else { return Vec::new() };
     let mut p = Pencari {
         target,
-        biner: BINER.iter().copied().filter(|o| operator.contains(o)).collect(),
-        unary: UNARY.iter().copied().filter(|o| operator.contains(o)).collect(),
+        biner: SEMUA_OP.iter().copied().filter(|o| !o.is_unary() && operator.contains(&o.nama())).collect(),
+        unary: SEMUA_OP.iter().copied().filter(|o| o.is_unary() && operator.contains(&o.nama())).collect(),
         maks_solusi,
         hasil: HashMap::new(),
         dilihat: HashSet::new(),

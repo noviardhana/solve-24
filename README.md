@@ -153,18 +153,18 @@ Target 24, cards 1–13, deck weighting: **1,362 of 1,820** hands are solvable (
 
 ### Solver
 
-`4 3 2 1`, all operators, no limit, measured with [the faster solver](#faster-solver). Wall-clock time of 10 round-robin runs on Windows, including process startup, after one warm-up round.
+`4 3 2 1`, all operators, no limit, measured with [enum operators](#enum-operators-c-rust-swift) in C++, Rust, and Swift. Wall-clock time of 10 round-robin runs on Windows, including process startup, after one warm-up round.
 
 | Rank | Language | Median (s) | Min–max (s) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|---:|
-| 1 | Rust | 0.40 | 0.35–0.49 | 1.00× | 100.0% |
-| 2 | Swift | 0.53 | 0.50–0.76 | 1.33× | 75.5% |
-| 3 | C++ | 0.54 | 0.48–0.66 | 1.35× | 74.1% |
-| 4 | JavaScript | 0.88 | 0.84–1.32 | 2.20× | 45.5% |
-| 5 | Python | 5.74 | 5.69–8.28 | 14.35× | 7.0% |
-| 6 | R | 24.37 | 23.85–33.82 | 60.93× | 1.6% |
+| 1 | Rust | 0.39 | 0.35–0.57 | 1.00× | 100.0% |
+| 2 | C++ | 0.40 | 0.39–0.64 | 1.03× | 97.5% |
+| 3 | Swift | 0.73 | 0.66–1.01 | 1.87× | 53.4% |
+| 4 | JavaScript | 1.06 | 0.93–2.06 | 2.72× | 36.8% |
+| 5 | Python | 6.48 | 5.87–8.08 | 16.62× | 6.0% |
+| 6 | R | 27.41 | 24.91–31.34 | 70.28× | 1.4% |
 
-Swift and C++ differ by only 0.01 s, so their order is not settled.
+Rust and C++ differ by only 0.01 s, so their order is not settled.
 
 ### Analysis
 
@@ -300,6 +300,36 @@ Set-Content solver-basic/solve24_basic_R.bat '@Rscript "%~dp0solve24_basic.R"', 
 ## 📝 Changes
 
 Newest first.
+
+### Enum operators (C++, Rust, Swift)
+
+The `solve24` solvers now store operators as an `enum` instead of a string. The command line is unchanged.
+
+Median of 10 runs on a 1-core Linux machine, same hand as below, in seconds:
+
+| Language | String | Enum |
+|---|---:|---:|
+| C++ | 0.29 | 0.22 |
+| Rust | 0.20 | 0.19 |
+
+- C++ and Rust print the same output as before on seven test cases.
+- Swift ran in the Windows benchmark, but its output has not been compared with the old code.
+- An integer-operator experiment in JavaScript showed no gain (0.97 s vs 0.98 s), so JavaScript is unchanged.
+
+#### Windows benchmark, before and after
+
+Median of 10 round-robin runs, in seconds. The sessions were run separately.
+
+| Language | Before enum | After enum | Change |
+|---|---:|---:|---:|
+| Rust | 0.40 | 0.39 | -2.5% |
+| C++ | 0.54 | 0.40 | -25.9% |
+| Swift | 0.53 | 0.73 | +37.7% |
+| JavaScript | 0.88 | 1.06 | +20.5% |
+| Python | 5.74 | 6.48 | +12.9% |
+| R | 24.37 | 27.41 | +12.5% |
+
+JavaScript, Python, and R did not change, yet were 12–21% slower, so the two sessions are not directly comparable. The cause of Swift's larger slowdown has not been investigated.
 
 ### Benchmarks
 

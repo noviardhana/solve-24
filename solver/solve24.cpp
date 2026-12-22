@@ -55,8 +55,6 @@ const vector<string> BINER = {"tambah", "kurang", "kali", "bagi", "pangkat", "mo
                               "fpb", "kpk", "xor", "dan", "atau", "gabung"};
 const vector<string> UNARY = {"faktorial", "akar", "floor", "ceil"};
 const vector<string> DASAR = {"tambah", "kurang", "kali", "bagi"};
-const vector<string> KOMUTATIF_ASOSIATIF = {"tambah", "kali", "fpb", "kpk", "xor", "dan", "atau"};
-const vector<string> ATOMIK = {"", "gabung", "faktorial", "akar", "floor", "ceil", "fpb", "kpk"};
 
 const big BATAS_NILAI = 10000000;
 const big MAKS_EKSPONEN = 10;
@@ -75,16 +73,39 @@ vector<string> semua() {
     return h;
 }
 
-string simbol(const string& op) {
-    if (op == "tambah") return "+";
-    if (op == "kurang") return "-";
-    if (op == "kali") return "*";
-    if (op == "bagi") return "/";
-    if (op == "pangkat") return "^";
-    if (op == "modulo") return "%";
-    if (op == "dan") return "&";
-    if (op == "atau") return "|";
-    return op;  // xor
+// Operator sebagai angka agar perbandingan murah. Urutan sama dengan BINER lalu UNARY.
+enum class Op { Angka, Tambah, Kurang, Kali, Bagi, Pangkat, Modulo, Fpb, Kpk, Xor, Dan, Atau, Gabung,
+                Faktorial, Akar, Floor, Ceil };
+
+string nama(Op op) {
+    int i = (int)op - 1;
+    return i < (int)BINER.size() ? BINER[i] : UNARY[i - BINER.size()];
+}
+
+bool adalah_unary(Op op) { return op >= Op::Faktorial; }
+
+bool komutatif(Op op) {
+    switch (op) {
+        case Op::Tambah: case Op::Kali: case Op::Fpb: case Op::Kpk:
+        case Op::Xor: case Op::Dan: case Op::Atau: return true;
+        default: return false;
+    }
+}
+
+bool atomik(Op op) {
+    return op == Op::Angka || op == Op::Gabung || op == Op::Fpb || op == Op::Kpk || adalah_unary(op);
+}
+
+string simbol(Op op) {
+    if (op == Op::Tambah) return "+";
+    if (op == Op::Kurang) return "-";
+    if (op == Op::Kali) return "*";
+    if (op == Op::Bagi) return "/";
+    if (op == Op::Pangkat) return "^";
+    if (op == Op::Modulo) return "%";
+    if (op == Op::Dan) return "&";
+    if (op == Op::Atau) return "|";
+    return nama(op);  // xor
 }
 
 // ------------------------------------------- aritmetika bulat yang aman -------
@@ -208,38 +229,38 @@ optional<Frac> hitung_pangkat(const Frac& a, const Frac& b) {
 }
 
 /// Hitung `a op b`; nullopt jika tidak valid.
-optional<Frac> hitung_biner(const string& op, const Frac& a, const Frac& b) {
-    if (op == "tambah") return a.tambah(b);
-    if (op == "kurang") return a.kurang(b);
-    if (op == "kali") return a.kali(b);
-    if (op == "bagi") return a.bagi(b);
-    if (op == "pangkat") return hitung_pangkat(a, b);
+optional<Frac> hitung_biner(Op op, const Frac& a, const Frac& b) {
+    if (op == Op::Tambah) return a.tambah(b);
+    if (op == Op::Kurang) return a.kurang(b);
+    if (op == Op::Kali) return a.kali(b);
+    if (op == Op::Bagi) return a.bagi(b);
+    if (op == Op::Pangkat) return hitung_pangkat(a, b);
     // Operator lain butuh bilangan bulat >= 0.
     if (!a.bulat() || !b.bulat() || a.n < 0 || b.n < 0) return nullopt;
     big i = a.n, j = b.n;
-    if (op == "modulo") return j > 0 ? Frac::buat(i % j) : nullopt;
-    if (op == "fpb" || op == "kpk") {
+    if (op == Op::Modulo) return j > 0 ? Frac::buat(i % j) : nullopt;
+    if (op == Op::Fpb || op == Op::Kpk) {
         if (i == 0 || j == 0) return nullopt;
         big g = fpb_int(i, j);
-        if (op == "fpb") return Frac::buat(g);
+        if (op == Op::Fpb) return Frac::buat(g);
         auto k = kali_aman(i / g, j);
         return k ? Frac::buat(*k) : nullopt;
     }
-    if (op == "xor") return Frac::buat(i ^ j);
-    if (op == "dan") return Frac::buat(i & j);
-    if (op == "atau") return Frac::buat(i | j);
+    if (op == Op::Xor) return Frac::buat(i ^ j);
+    if (op == Op::Dan) return Frac::buat(i & j);
+    if (op == Op::Atau) return Frac::buat(i | j);
     return nullopt;
 }
 
 /// Hitung operator unary `op` pada `a`; nullopt jika tidak valid atau sepele.
-optional<Frac> hitung_unary(const string& op, const Frac& a) {
-    if (op == "faktorial") {
+optional<Frac> hitung_unary(Op op, const Frac& a) {
+    if (op == Op::Faktorial) {
         if (!a.bulat() || a.n < 3 || a.n > MAKS_FAKTORIAL) return nullopt;
         big h = 1;
         for (big k = 2; k <= a.n; ++k) h *= k;
         return Frac::buat(h);
     }
-    if (op == "akar") {
+    if (op == Op::Akar) {
         if (a.n <= 0 || a.satu()) return nullopt;
         big rn = akar_bulat(a.n), rd = akar_bulat(a.d);
         if (rn * rn != a.n || rd * rd != a.d) return nullopt;
@@ -247,7 +268,7 @@ optional<Frac> hitung_unary(const string& op, const Frac& a) {
     }
     // floor dan ceil
     if (a.bulat()) return nullopt;
-    return Frac::buat(op == "floor" ? a.lantai() : a.atap());
+    return Frac::buat(op == Op::Floor ? a.lantai() : a.atap());
 }
 
 // ---------------------------------------------------------------- node ---------
@@ -257,20 +278,20 @@ using N = shared_ptr<const Node>;
 
 struct Node {
     Frac nilai;
-    string op;  // "" berarti angka kartu asli
+    Op op;  // Op::Angka berarti kartu asli
     vector<N> operand;
     string teks;
 };
 
-N buat_node(Frac nilai, string op, vector<N> operand, string teks) {
-    return make_shared<const Node>(Node{nilai, move(op), move(operand), move(teks)});
+N buat_node(Frac nilai, Op op, vector<N> operand, string teks) {
+    return make_shared<const Node>(Node{nilai, op, move(operand), move(teks)});
 }
 
 bool urut_teks(const N& a, const N& b) { return a->teks < b->teks; }
 
 /// Teks node, diberi kurung jika bukan bentuk atomik atau berupa angka negatif.
 string kurung(const N& n) {
-    return berisi(ATOMIK, n->op) && n->teks[0] != '-' ? n->teks : "(" + n->teks + ")";
+    return atomik(n->op) && n->teks[0] != '-' ? n->teks : "(" + n->teks + ")";
 }
 
 /// Ubah teks menjadi bilangan bulat seperti int() di Python; nullopt jika tidak valid.
@@ -298,35 +319,35 @@ optional<i64> parse_bulat(const string& s) {
 ///
 /// Operator komutatif sekaligus asosiatif diratakan dan diurutkan agar ekspresi
 /// setara (a+b dan b+a, (a+b)+c dan a+(b+c)) memiliki teks yang sama.
-N gabung(const string& op, const N& x, const N& y) {
-    if (op == "gabung") {
-        auto boleh = [](const N& t) { return t->op.empty() || t->op == "gabung"; };
+N gabung(Op op, const N& x, const N& y) {
+    if (op == Op::Gabung) {
+        auto boleh = [](const N& t) { return t->op == Op::Angka || t->op == Op::Gabung; };
         if (!boleh(x) || !boleh(y)) return nullptr;
         string teks = x->teks + y->teks;
         auto v = parse_bulat(teks);
         if (!v || *v > BATAS_NILAI) return nullptr;
         auto f = Frac::buat(*v);
         if (!f) return nullptr;
-        return buat_node(*f, "gabung", {x, y}, teks);
+        return buat_node(*f, Op::Gabung, {x, y}, teks);
     }
 
     auto nilai = hitung_biner(op, x->nilai, y->nilai);
     if (!nilai || nilai->lampaui_batas()) return nullptr;
     vector<N> anak;
     string teks;
-    if (berisi(KOMUTATIF_ASOSIATIF, op)) {
+    if (komutatif(op)) {
         for (const N& t : {x, y}) {
             if (t->op == op) anak.insert(anak.end(), t->operand.begin(), t->operand.end());
             else anak.push_back(t);
         }
         stable_sort(anak.begin(), anak.end(), urut_teks);
-        bool fungsi = (op == "fpb" || op == "kpk");
+        bool fungsi = (op == Op::Fpb || op == Op::Kpk);
         string pemisah = fungsi ? ", " : " " + simbol(op) + " ";
         for (size_t k = 0; k < anak.size(); ++k) {
             if (k) teks += pemisah;
             teks += fungsi ? anak[k]->teks : kurung(anak[k]);
         }
-        if (fungsi) teks = op + "(" + teks + ")";
+        if (fungsi) teks = nama(op) + "(" + teks + ")";
     } else {
         anak = {x, y};
         teks = kurung(x) + " " + simbol(op) + " " + kurung(y);
@@ -337,14 +358,14 @@ N gabung(const string& op, const N& x, const N& y) {
 /// Kembalikan `n` beserta variannya setelah dikenai satu operator unary.
 ///
 /// Node yang sudah berupa hasil unary tidak ditumpuk lagi.
-vector<N> varian(const N& n, const vector<string>& unary) {
+vector<N> varian(const N& n, const vector<Op>& unary) {
     vector<N> hasil = {n};
-    if (berisi(UNARY, n->op)) return hasil;
-    for (const string& op : unary) {
+    if (adalah_unary(n->op)) return hasil;
+    for (Op op : unary) {
         auto nilai = hitung_unary(op, n->nilai);
         if (!nilai || nilai->lampaui_batas()) continue;
-        string teks = op == "faktorial" ? kurung(n) + "!"
-                    : (op == "akar" ? "sqrt" : op) + "(" + n->teks + ")";
+        string teks = op == Op::Faktorial ? kurung(n) + "!"
+                    : (op == Op::Akar ? "sqrt" : nama(op)) + "(" + n->teks + ")";
         hasil.push_back(buat_node(*nilai, op, {n}, teks));
     }
     return hasil;
@@ -423,26 +444,26 @@ bool faktor(const Bentuk& b, int pangkat, Bagian& keluar) {
 /// Bentuk kanonik dari node ekspresi.
 Bentuk bentuk(const N& n) {
     Bagian bagian;
-    if (n->op == "tambah" || n->op == "kurang") {
+    if (n->op == Op::Tambah || n->op == Op::Kurang) {
         for (size_t i = 0; i < n->operand.size(); ++i)
-            suku(bentuk(n->operand[i]), n->op == "kurang" && i ? -1 : 1, bagian);
+            suku(bentuk(n->operand[i]), n->op == Op::Kurang && i ? -1 : 1, bagian);
         return rangkai_jumlah(n->nilai, move(bagian));
     }
-    if (n->op == "kali" || n->op == "bagi") {
+    if (n->op == Op::Kali || n->op == Op::Bagi) {
         bool neg = false;
         for (size_t i = 0; i < n->operand.size(); ++i)
-            neg ^= faktor(bentuk(n->operand[i]), n->op == "bagi" && i ? -1 : 1, bagian);
+            neg ^= faktor(bentuk(n->operand[i]), n->op == Op::Bagi && i ? -1 : 1, bagian);
         for (auto& [e, t] : bagian)
             if (t->nilai.n == t->nilai.d) e = 1;
         return rangkai('P', n->nilai, move(bagian), '*', '/', neg && n->nilai.n != 0);
     }
-    if (n->op.empty() || n->op == "gabung") return Bentuk{'a', n->nilai, n->teks, {}, false};
+    if (n->op == Op::Angka || n->op == Op::Gabung) return Bentuk{'a', n->nilai, n->teks, {}, false};
     vector<string> args;
     for (const N& t : n->operand) args.push_back(kunci_unik(bentuk(t)));
-    if (berisi(KOMUTATIF_ASOSIATIF, n->op)) sort(args.begin(), args.end());
+    if (komutatif(n->op)) sort(args.begin(), args.end());
     string isi;
     for (const string& a : args) isi += (isi.empty() ? "" : ",") + a;
-    return Bentuk{'a', n->nilai, n->op + "(" + isi + ")", {}, false};
+    return Bentuk{'a', n->nilai, nama(n->op) + "(" + isi + ")", {}, false};
 }
 
 /// Simpan teks terpendek untuk tiap bentuk kanonik.
@@ -457,19 +478,19 @@ void simpan(unordered_map<string, string>& hasil, const N& n) {
 
 struct Pencari {
     Frac target;
-    vector<string> biner, unary;
+    vector<Op> biner, unary;
     size_t maks_solusi = 0;
     unordered_map<string, string> hasil;  // bentuk kanonik -> teks terpendek
     unordered_set<string> dilihat;
     bool cukup = false;
 
     // Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
-    bool layak(const string& op, const N& x, const N& y) const {
-        if (op == "gabung") return true;
+    bool layak(Op op, const N& x, const N& y) const {
+        if (op == Op::Gabung) return true;
         auto v = hitung_biner(op, x->nilai, y->nilai);
         if (!v) return false;
         if (*v == target) return true;
-        for (const string& u : unary) {
+        for (Op u : unary) {
             auto w = hitung_unary(u, *v);
             if (w && *w == target) return true;
         }
@@ -490,9 +511,9 @@ struct Pencari {
                 for (size_t k = 0; k < items.size(); ++k)
                     if (k != i && k != j) sisa.push_back(items[k]);
                 const N &a = items[i], &b = items[j];
-                for (const string& op : biner) {
+                for (Op op : biner) {
                     vector<pair<N, N>> urutan = {{a, b}};
-                    if (!berisi(KOMUTATIF_ASOSIATIF, op)) urutan.push_back({b, a});
+                    if (!komutatif(op)) urutan.push_back({b, a});
                     for (auto& [x, y] : urutan) {
                         if (sisa.empty() && !layak(op, x, y)) continue;
                         N n = gabung(op, x, y);
@@ -522,15 +543,17 @@ vector<string> solve24(const vector<i64>& kartu, i64 target, const vector<string
     Pencari p;
     p.target = *t;
     p.maks_solusi = maks_solusi;
-    for (auto& o : BINER) if (berisi(op_izin, o)) p.biner.push_back(o);
-    for (auto& o : UNARY) if (berisi(op_izin, o)) p.unary.push_back(o);
+    for (size_t i = 0; i < BINER.size(); ++i)
+        if (berisi(op_izin, BINER[i])) p.biner.push_back(Op(1 + i));
+    for (size_t i = 0; i < UNARY.size(); ++i)
+        if (berisi(op_izin, UNARY[i])) p.unary.push_back(Op(1 + BINER.size() + i));
 
     // Setiap kartu bisa dipakai apa adanya atau dengan satu operator unary.
     vector<vector<N>> kombinasi = {{}};
     for (i64 k : kartu) {
         auto f = Frac::buat(k);
         if (!f) return {};
-        vector<N> pilihan = varian(buat_node(*f, "", {}, to_string(k)), p.unary);
+        vector<N> pilihan = varian(buat_node(*f, Op::Angka, {}, to_string(k)), p.unary);
         vector<vector<N>> baru;
         for (auto& awal : kombinasi)
             for (auto& v : pilihan) {

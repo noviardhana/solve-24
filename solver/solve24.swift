@@ -41,11 +41,24 @@ let UNARY = ["faktorial", "akar", "floor", "ceil"]
 let DASAR = ["tambah", "kurang", "kali", "bagi"]
 let SEMUA = BINER + UNARY
 
-let SIMBOL: [String: String] = ["tambah": "+", "kurang": "-", "kali": "*", "bagi": "/",
-                                "pangkat": "^", "modulo": "%", "xor": "xor", "dan": "&",
-                                "atau": "|"]
-let KOMUTATIF_ASOSIATIF: Set<String> = ["tambah", "kali", "fpb", "kpk", "xor", "dan", "atau"]
-let ATOMIK: Set<String?> = [nil, "gabung", "faktorial", "akar", "floor", "ceil", "fpb", "kpk"]
+/// Operator sebagai enum agar perbandingan murah. Nama case sama dengan nama operator.
+enum Op: String {
+    case tambah, kurang, kali, bagi, pangkat, modulo, fpb, kpk, xor, dan, atau, gabung
+    case faktorial, akar, floor, ceil
+
+    var isUnary: Bool {
+        switch self {
+        case .faktorial, .akar, .floor, .ceil: return true
+        default: return false
+        }
+    }
+}
+
+let SIMBOL: [Op: String] = [.tambah: "+", .kurang: "-", .kali: "*", .bagi: "/",
+                                .pangkat: "^", .modulo: "%", .xor: "xor", .dan: "&",
+                                .atau: "|"]
+let KOMUTATIF_ASOSIATIF: Set<Op> = [.tambah, .kali, .fpb, .kpk, .xor, .dan, .atau]
+let ATOMIK: Set<Op?> = [nil, .gabung, .faktorial, .akar, .floor, .ceil, .fpb, .kpk]
 let PETA: [String: Int] = ["A": 1, "J": 11, "Q": 12, "K": 13]
 
 let BATAS_NILAI = 10_000_000
@@ -156,46 +169,46 @@ func hitungPangkat(_ a: Frac, _ b: Frac) -> Frac? {
 }
 
 /// Hitung `a op b`; nil jika tidak valid.
-func hitungBiner(_ op: String, _ a: Frac, _ b: Frac) -> Frac? {
+func hitungBiner(_ op: Op, _ a: Frac, _ b: Frac) -> Frac? {
     switch op {
-    case "tambah": return a.tambah(b)
-    case "kurang": return a.kurang(b)
-    case "kali": return a.kali(b)
-    case "bagi": return a.bagi(b)
-    case "pangkat": return hitungPangkat(a, b)
+    case .tambah: return a.tambah(b)
+    case .kurang: return a.kurang(b)
+    case .kali: return a.kali(b)
+    case .bagi: return a.bagi(b)
+    case .pangkat: return hitungPangkat(a, b)
     default: break
     }
     // Operator lain butuh bilangan bulat >= 0.
     guard a.bulat, b.bulat, a.n >= 0, b.n >= 0 else { return nil }
     let i = a.n, j = b.n
     switch op {
-    case "modulo":
+    case .modulo:
         return j > 0 ? Frac(i % j) : nil
-    case "fpb", "kpk":
+    case .fpb, .kpk:
         if i == 0 || j == 0 { return nil }
-        if op == "fpb" { return Frac(fpbInt(i, j)) }
+        if op == .fpb { return Frac(fpbInt(i, j)) }
         return kaliAman(i / fpbInt(i, j), j).flatMap { Frac($0) }
-    case "xor": return Frac(i ^ j)
-    case "dan": return Frac(i & j)
-    case "atau": return Frac(i | j)
+    case .xor: return Frac(i ^ j)
+    case .dan: return Frac(i & j)
+    case .atau: return Frac(i | j)
     default: return nil
     }
 }
 
 /// Hitung operator unary `op` pada `a`; nil jika tidak valid atau sepele.
-func hitungUnary(_ op: String, _ a: Frac) -> Frac? {
+func hitungUnary(_ op: Op, _ a: Frac) -> Frac? {
     switch op {
-    case "faktorial":
+    case .faktorial:
         guard a.bulat, a.n >= 3, a.n <= MAKS_FAKTORIAL else { return nil }
         return Frac((1...a.n).reduce(1, *))
-    case "akar":
+    case .akar:
         guard a.n > 0, a != Frac.satu else { return nil }
         let rn = akarBulat(a.n), rd = akarBulat(a.d)
         guard rn * rn == a.n, rd * rd == a.d else { return nil }
         return Frac(rn, rd)
     default: // floor dan ceil
         guard !a.bulat else { return nil }
-        return Frac(op == "floor" ? a.lantai : a.atap)
+        return Frac(op == .floor ? a.lantai : a.atap)
     }
 }
 
@@ -203,11 +216,11 @@ func hitungUnary(_ op: String, _ a: Frac) -> Frac? {
 
 final class Node {
     let nilai: Frac
-    let op: String?
+    let op: Op?
     let operand: [Node]
     let teks: String
 
-    init(nilai: Frac, op: String?, operand: [Node], teks: String) {
+    init(nilai: Frac, op: Op?, operand: [Node], teks: String) {
         self.nilai = nilai
         self.op = op
         self.operand = operand
@@ -224,13 +237,13 @@ func kurung(_ n: Node) -> String {
 ///
 /// Operator komutatif sekaligus asosiatif diratakan dan diurutkan agar ekspresi
 /// setara (a+b dan b+a, (a+b)+c dan a+(b+c)) memiliki teks yang sama.
-func gabung(_ op: String, _ x: Node, _ y: Node) -> Node? {
-    if op == "gabung" {
-        let boleh: (Node) -> Bool = { $0.op == nil || $0.op == "gabung" }
+func gabung(_ op: Op, _ x: Node, _ y: Node) -> Node? {
+    if op == .gabung {
+        let boleh: (Node) -> Bool = { $0.op == nil || $0.op == .gabung }
         guard boleh(x), boleh(y) else { return nil }
         let teks = x.teks + y.teks
         guard let v = Int(teks), v <= BATAS_NILAI, let nilai = Frac(v) else { return nil }
-        return Node(nilai: nilai, op: "gabung", operand: [x, y], teks: teks)
+        return Node(nilai: nilai, op: .gabung, operand: [x, y], teks: teks)
     }
 
     guard let nilai = hitungBiner(op, x.nilai, y.nilai), !nilai.lampauiBatas else { return nil }
@@ -238,7 +251,7 @@ func gabung(_ op: String, _ x: Node, _ y: Node) -> Node? {
     let teks: String
     if KOMUTATIF_ASOSIATIF.contains(op) {
         anak = [x, y].flatMap { $0.op == op ? $0.operand : [$0] }.sorted { $0.teks < $1.teks }
-        if op == "fpb" || op == "kpk" {
+        if op == .fpb || op == .kpk {
             teks = "\(op)(\(anak.map { $0.teks }.joined(separator: ", ")))"
         } else {
             teks = anak.map(kurung).joined(separator: " \(SIMBOL[op]!) ")
@@ -253,13 +266,13 @@ func gabung(_ op: String, _ x: Node, _ y: Node) -> Node? {
 /// Kembalikan `n` beserta variannya setelah dikenai satu operator unary.
 ///
 /// Node yang sudah berupa hasil unary tidak ditumpuk lagi.
-func varian(_ n: Node, _ unary: [String]) -> [Node] {
+func varian(_ n: Node, _ unary: [Op]) -> [Node] {
     var hasil = [n]
-    if let op = n.op, UNARY.contains(op) { return hasil }
+    if let op = n.op, op.isUnary { return hasil }
     for op in unary {
         guard let nilai = hitungUnary(op, n.nilai), !nilai.lampauiBatas else { continue }
-        let nama = op == "akar" ? "sqrt" : op
-        let teks = op == "faktorial" ? kurung(n) + "!" : "\(nama)(\(n.teks))"
+        let nama = op == .akar ? "sqrt" : op.rawValue
+        let teks = op == .faktorial ? kurung(n) + "!" : "\(nama)(\(n.teks))"
         hasil.append(Node(nilai: nilai, op: op, operand: [n], teks: teks))
     }
     return hasil
@@ -320,23 +333,23 @@ func faktor(_ b: Bentuk, _ pangkat: Int) -> ([(Int, Bentuk)], Bool) {
 func bentuk(_ n: Node) -> Bentuk {
     func daun(_ kunci: String) -> Bentuk { Bentuk("a", n.nilai, kunci) }
     var bagian: [(Int, Bentuk)] = []
-    if n.op == "tambah" || n.op == "kurang" {
+    if n.op == .tambah || n.op == .kurang {
         for (i, t) in n.operand.enumerated() {
-            bagian += suku(bentuk(t), n.op == "kurang" && i > 0 ? -1 : 1)
+            bagian += suku(bentuk(t), n.op == .kurang && i > 0 ? -1 : 1)
         }
         return rangkaiJumlah(n.nilai, bagian)
     }
-    if n.op == "kali" || n.op == "bagi" {
+    if n.op == .kali || n.op == .bagi {
         var neg = false
         for (i, t) in n.operand.enumerated() {
-            let (f, balik) = faktor(bentuk(t), n.op == "bagi" && i > 0 ? -1 : 1)
+            let (f, balik) = faktor(bentuk(t), n.op == .bagi && i > 0 ? -1 : 1)
             bagian += f
             neg = neg != balik
         }
         return rangkai("P", n.nilai, bagian.map { ($0.1.nilai.n == $0.1.nilai.d ? 1 : $0.0, $0.1) },
                        "*", "/", neg && n.nilai.n != 0)
     }
-    guard let op = n.op, op != "gabung" else { return daun(n.teks) }
+    guard let op = n.op, op != .gabung else { return daun(n.teks) }
     var args = n.operand.map { kunciUnik(bentuk($0)) }
     if KOMUTATIF_ASOSIATIF.contains(op) { args.sort() }
     return daun("\(op)(\(args.joined(separator: ",")))")
@@ -359,14 +372,14 @@ func simpan(_ hasil: inout [String: String], _ n: Node) {
 func solve24(_ kartu: [Int], target: Int = 24, operatorDiizinkan: [String] = SEMUA,
              maksSolusi: Int? = nil) -> [String] {
     guard let targetF = Frac(target) else { return [] }
-    let biner = BINER.filter { operatorDiizinkan.contains($0) }
-    let unary = UNARY.filter { operatorDiizinkan.contains($0) }
+    let biner = BINER.filter { operatorDiizinkan.contains($0) }.compactMap { Op(rawValue: $0) }
+    let unary = UNARY.filter { operatorDiizinkan.contains($0) }.compactMap { Op(rawValue: $0) }
     var hasil: [String: String] = [:] // bentuk kanonik -> teks terpendek
     var sudah = Set<String>()
     var cukup = false
 
-    func pasangan(_ a: Node, _ b: Node) -> [(String, Node, Node)] {
-        var daftar: [(String, Node, Node)] = []
+    func pasangan(_ a: Node, _ b: Node) -> [(Op, Node, Node)] {
+        var daftar: [(Op, Node, Node)] = []
         for op in biner {
             daftar.append((op, a, b))
             if !KOMUTATIF_ASOSIATIF.contains(op) { daftar.append((op, b, a)) }
@@ -375,8 +388,8 @@ func solve24(_ kartu: [Int], target: Int = 24, operatorDiizinkan: [String] = SEM
     }
 
     // Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
-    func layak(_ op: String, _ x: Node, _ y: Node) -> Bool {
-        if op == "gabung" { return true }
+    func layak(_ op: Op, _ x: Node, _ y: Node) -> Bool {
+        if op == .gabung { return true }
         guard let v = hitungBiner(op, x.nilai, y.nilai) else { return false }
         return v == targetF || unary.contains { hitungUnary($0, v) == targetF }
     }
