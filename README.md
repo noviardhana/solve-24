@@ -11,7 +11,7 @@
 ![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white)
 ![R](https://img.shields.io/badge/R-276DC3?logo=r&logoColor=white)
 
-[Quick Start](#-quick-start) · [Solver](#-solver) · [Analysis](#-analysis) · [Dashboard](#-dashboard) · [Results](#-results) · [Performance](#-performance) · [How It Works](#-how-it-works)
+[Quick Start](#-quick-start) · [Solver](#-solver) · [Analysis](#-analysis) · [Dashboard](#-dashboard) · [Results](#-results) · [Performance](#-performance) · [How It Works](#-how-it-works) · [Changes](#-changes)
 
 </div>
 
@@ -86,9 +86,9 @@ Operator names: `tambah`, `kurang`, `kali`, `bagi`, `pangkat`, `modulo`, `fpb`, 
 py -m pip install matplotlib
 py analisis/analisis24.py
 node analisis/analisis24.js
-Rscript analisis/analisis24.R      # about 25 minutes
+Rscript analisis/analisis24.R      # slowest; add --jobs to use more cores
 
-g++ -O2 -std=c++17 analisis/analisis24.cpp -o analisis/analisis24_cpp.exe
+g++ -O2 -std=c++17 -pthread analisis/analisis24.cpp -o analisis/analisis24_cpp.exe
 rustc -O analisis/analisis24.rs -o analisis/analisis24_rs.exe
 swiftc -O analisis/analisis24.swift -o analisis/analisis24_swift.exe
 
@@ -104,6 +104,9 @@ swiftc -O analisis/analisis24.swift -o analisis/analisis24_swift.exe
 | `--target N` | Main target, highlighted on chart 3 | `24` |
 | `--folder NAME` | Output folder | `hasil/hasil_<lang>` |
 | `--tanpa-grafik` | Skip charts | |
+| `--jobs N` | Parallel workers for solving the hands | `1` |
+
+Use `--jobs 1` for analysis 7: per-hand times from parallel runs are not comparable.
 
 Each output folder contains:
 
@@ -150,44 +153,39 @@ Target 24, cards 1–13, deck weighting: **1,362 of 1,820** hands are solvable (
 
 ### Solver
 
-`4 3 2 1`, all operators, no limit. Wall-clock time of 10 runs on Windows, including process startup, after one warm-up run.
+`4 3 2 1`, all operators, no limit, measured with [the faster solver](#faster-solver). Wall-clock time of 10 round-robin runs on Windows, including process startup, after one warm-up round.
 
 | Rank | Language | Median (s) | Min–max (s) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|---:|
-| 1 | Rust | 1.10 | 1.06–1.24 | 1.00× | 100.0% |
-| 2 | C++ | 1.19 | 1.17–1.33 | 1.08× | 92.4% |
-| 3 | JavaScript | 1.64 | 1.49–1.88 | 1.49× | 67.1% |
-| 4 | Swift | 1.79 | 1.54–1.89 | 1.63× | 61.5% |
-| 5 | Python | 10.56 | 10.21–11.08 | 9.60× | 10.4% |
-| 6 | R | 62.99 | 61.11–82.03 | 57.26× | 1.7% |
+| 1 | Rust | 0.40 | 0.35–0.49 | 1.00× | 100.0% |
+| 2 | Swift | 0.53 | 0.50–0.76 | 1.33× | 75.5% |
+| 3 | C++ | 0.54 | 0.48–0.66 | 1.35× | 74.1% |
+| 4 | JavaScript | 0.88 | 0.84–1.32 | 2.20× | 45.5% |
+| 5 | Python | 5.74 | 5.69–8.28 | 14.35× | 7.0% |
+| 6 | R | 24.37 | 23.85–33.82 | 60.93× | 1.6% |
 
-#### Consistency
-
-**Spread** is (max − min) / median of the latest session (lower is more consistent). **Change** is the latest median compared with the previous session.
-
-| Language | Spread | Previous median (s) | Latest median (s) | Change |
-|---|---:|---:|---:|---:|
-| Rust | 16.4% | 1.01 | 1.10 | +8.9% |
-| C++ | 13.4% | 1.07 | 1.19 | +11.2% |
-| JavaScript | 23.8% | 1.81 | 1.64 | -9.4% |
-| Swift | 19.6% | 1.62 | 1.79 | +10.5% |
-| Python | 8.2% | 11.09 | 10.56 | -4.8% |
-| R | 33.2% | 75.45 | 62.99 | -16.5% |
-
-Rust was faster than C++ in both sessions. JavaScript and Swift swapped places between sessions, so their order is not settled.
+Swift and C++ differ by only 0.01 s, so their order is not settled.
 
 ### Analysis
 
-Mean time per hand type over all 1,820 hands.
+Mean time per hand type over all 1,820 hands, on Windows with `--jobs 1`, charts enabled. Median of 5 runs after one warm-up round.
 
 | Rank | Language | Mean (ms) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|
-| 1 | C++ | 6.58 | 1.00× | 100.0% |
-| 2 | JavaScript | 6.66 | 1.01× | 98.8% |
-| 3 | Rust | 7.95 | 1.21× | 82.8% |
-| 4 | Swift | 9.96 | 1.51× | 66.1% |
-| 5 | Python | 64.77 | 9.84× | 10.2% |
-| 6 | R | 561.38 | 85.32× | 1.2% |
+| 1 | C++ | 0.78 | 1.00× | 100.0% |
+| 2 | Rust | 0.90 | 1.16× | 86.5% |
+| 3 | JavaScript | 1.10 | 1.41× | 70.7% |
+| 4 | Swift | 1.14 | 1.46× | 68.6% |
+| 5 | Python | 14.04 | 17.99× | 5.6% |
+| 6 | R | 72.66 | 93.11× | 1.1% |
+
+To repeat the analysis benchmark, compile the C++, Rust, and Swift analyses first, then run:
+
+```powershell
+py bench_analisis.py
+```
+
+It runs one warm-up round, then 5 counted rounds with `--jobs 1` (charts enabled) in round-robin order, and prints the median of each figure as Markdown tables. It overwrites the default output folders.
 
 Timings depend on the machine. The two tables measure different workloads and are not comparable.
 
@@ -196,6 +194,8 @@ To repeat the solver benchmark, compile the C++, Rust, and Swift solvers first, 
 ```powershell
 py bench_solver.py
 ```
+
+The benchmark runs in round-robin order: one warm-up round, then 10 rounds, each running every language once. The starting language rotates each round.
 
 ## 🧠 How It Works
 
@@ -291,10 +291,82 @@ Set-Content solver-basic/solve24_basic_R.bat '@Rscript "%~dp0solve24_basic.R"', 
 ├── analisis/            # Analysis: analisis24.{py,js,cpp,rs,swift,R}
 ├── hasil/               # Analysis output: hasil_{py,js,cpp,rs,swift,r}/
 ├── bench_solver.py      # Solver benchmark (all languages)
+├── bench_analisis.py    # Analysis benchmark (all languages)
 ├── distribusi24.py      # Solvable hands and solutions per card value
 ├── app.py               # Streamlit dashboard
 └── svg2png.js           # SVG to PNG converter
 ```
+
+## 📝 Changes
+
+Newest first.
+
+### Benchmarks
+
+- `bench_solver.py` now runs in round-robin order, rotating the starting language, and can be started from any folder.
+- `bench_analisis.py` is new: it benchmarks the six analyses and prints the Markdown tables used in this file and in [ANALYSIS.md](ANALYSIS.md).
+
+### Faster solver
+
+Applied to all six `solve24` solvers. **Last-level check:** when two values remain, the result (and its unary variants) is computed first. The expression is built only if it can equal the target. Concatenation is not pre-checked.
+
+Median of 3 runs on a 1-core Linux machine, `4 3 2 1 --operator semua --maks-solusi 0`, in seconds:
+
+| Language | Before | After |
+|---|---:|---:|
+| C++ | 0.59 | 0.28 |
+| Rust | 0.43 | 0.20 |
+| JavaScript | 1.40 | 0.95 |
+| Python | 5.27 | 3.46 |
+| R | 42.41 | 21.14 |
+
+- Printed output matches the old code in C++, Rust, JavaScript, Python and R (the benchmark hand plus five other test cases).
+- Swift received the same change. It ran in the Windows benchmark, but its output has not been compared with the old code.
+- Recompile C++, Rust and Swift before use.
+
+#### Windows benchmark, before and after
+
+**Spread** is (max − min) / median of the new session (lower is more consistent). The earlier session used the old solver and ran each language back to back, so **Change** reflects both the code and the method.
+
+| Language | Spread | Earlier median (s) | New median (s) | Change |
+|---|---:|---:|---:|---:|
+| Rust | 35.0% | 1.10 | 0.40 | -63.6% |
+| Swift | 49.1% | 1.79 | 0.53 | -70.4% |
+| C++ | 33.3% | 1.19 | 0.54 | -54.6% |
+| JavaScript | 54.5% | 1.64 | 0.88 | -46.3% |
+| Python | 45.1% | 10.56 | 5.74 | -45.6% |
+| R | 40.9% | 62.99 | 24.37 | -61.3% |
+
+### Faster analysis
+
+Applied to all six `analisis24` programs:
+
+1. **Last-level check.** When two values remain, the result is computed first. The expression text and canonical form are built only if it equals the target. Call counts are unchanged.
+2. **`--jobs N`.** Hands are solved in parallel and kept in their original order. The target analysis (chart 3) still runs sequentially.
+
+| Language | Parallelism used |
+|---|---|
+| Python | processes (`ProcessPoolExecutor`) |
+| JavaScript | worker threads |
+| C++ | `std::thread` (with MinGW, needs the POSIX thread model) |
+| Rust | scoped threads; `Rc` replaced by `Arc` |
+| Swift | `DispatchQueue.concurrentPerform` |
+| R | `parallel` package (PSOCK cluster) |
+
+Total run time without charts on a 2-core Linux machine, in seconds:
+
+| Language | Before | After, `--jobs 1` | After, `--jobs 2` |
+|---|---:|---:|---:|
+| C++ | 6.8 | 2.2 | 2.0 |
+| Rust | 4.7 | 1.4 | 1.3 |
+| JavaScript | 9.8 | 3.4 | 2.5 |
+| Python | 48.3 | 16.1 | 9.5 |
+| R (`--maks 9`) | 136 | 29 | 21 |
+
+- C++, Rust, JavaScript, Python: median of 3 runs. R: `--maks 9` only; "Before" is a single run.
+- Outputs of the old and new code match except timings (Python, JavaScript, C++, Rust with cards 1–13; R with cards 1–9).
+- On Windows with `--jobs 4`, all six programs (including Swift) ran with cards 1–13 and printed identical results for sections 1–6. Swift's `tangan.csv` has not been compared.
+- These changes do not touch `solver/`.
 
 ## ⚠️ Limitations
 

@@ -471,6 +471,16 @@ struct Pencari {
 }
 
 impl Pencari {
+    /// Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
+    fn layak(&self, op: &str, x: &N, y: &N) -> bool {
+        if op == "gabung" {
+            return true;
+        }
+        hitung_biner(op, &x.nilai, &y.nilai).is_some_and(|v| {
+            v == self.target || self.unary.iter().any(|u| hitung_unary(u, &v) == Some(self.target))
+        })
+    }
+
     fn rek(&mut self, items: Vec<N>) {
         if items.len() == 1 {
             let n = &items[0];
@@ -492,6 +502,9 @@ impl Pencari {
                 for op in self.biner.clone() {
                     let urutan: &[(&N, &N)] = if komutatif(op) { &[(a, b)] } else { &[(a, b), (b, a)] };
                     for &(x, y) in urutan {
+                        if sisa.is_empty() && !self.layak(op, x, y) {
+                            continue;
+                        }
                         let Some(n) = gabung(op, x, y) else { continue };
                         for v in varian(&n, &self.unary) {
                             let mut berikut = sisa.clone();

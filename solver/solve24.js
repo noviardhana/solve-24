@@ -370,6 +370,13 @@ function solve24(kartu, target = 24, operator = SEMUA, maksSolusi = null) {
         }
     }
 
+    // Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
+    function layak(op, x, y) {
+        if (op === "gabung") return true;
+        const v = hitungBiner(op, x.nilai, y.nilai);
+        return v !== null && (v.eq(targetF) || unary.some((u) => hitungUnary(u, v)?.eq(targetF)));
+    }
+
     function rek(items) {
         if (items.length === 1) {
             const n = items[0];
@@ -384,6 +391,7 @@ function solve24(kartu, target = 24, operator = SEMUA, maksSolusi = null) {
             for (let j = i + 1; j < items.length; j++) {
                 const sisa = items.filter((_, k) => k !== i && k !== j);
                 for (const [op, x, y] of pasangan(items[i], items[j])) {
+                    if (!sisa.length && !layak(op, x, y)) continue;
                     const n = gabung(op, x, y);
                     if (n !== null) {
                         for (const v of varian(n, unary)) rek([...sisa, v]);

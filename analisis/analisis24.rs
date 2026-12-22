@@ -20,6 +20,7 @@
 //! Usage:  ./analisis24
 //!         ./analisis24 --bobot seragam --maks 9 --folder hasil/hasil_seragam
 //!         ./analisis24 --tanpa-grafik
+//!         ./analisis24 --jobs 4
 //!
 //! Percentages in the output are weighted, except analysis 7 (solver cost),
 //! which is computed per hand type without weights.
@@ -30,7 +31,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::process;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering as Urutan};
+use std::sync::Arc;
 use std::time::Instant;
 
 const OPERATOR: [char; 4] = ['+', '-', '*', '/'];
@@ -177,7 +179,7 @@ fn bentuk(op: char, x: &Node, y: &Node, nilai: Frac) -> Bentuk {
 struct Node {
     nilai: Frac,
     op: char, // '\0' for a single number
-    operand: Vec<Rc<Node>>,
+    operand: Vec<Arc<Node>>,
     teks: String,
     frac: bool, // contains a non-integer intermediate value
     kedalaman: i32,
@@ -194,8 +196,8 @@ fn kurung(n: &Node) -> String {
 
 /// Combine x and y with op. For + and *, operands are flattened and sorted so
 /// equivalent expressions produce the same text. Returns None on division by zero.
-fn gabung(op: char, x: &Rc<Node>, y: &Rc<Node>) -> Option<Rc<Node>> {
-    let mut anak: Vec<Rc<Node>> = Vec::new();
+fn gabung(op: char, x: &Arc<Node>, y: &Arc<Node>) -> Option<Arc<Node>> {
+    let mut anak: Vec<Arc<Node>> = Vec::new();
     let mut teks = String::new();
     let nilai;
     if op == '+' || op == '*' {
@@ -203,7 +205,7 @@ fn gabung(op: char, x: &Rc<Node>, y: &Rc<Node>) -> Option<Rc<Node>> {
             if t.op == op {
                 anak.extend(t.operand.iter().cloned());
             } else {
-                anak.push(Rc::clone(t));
+                anak.push(Arc::clone(t));
             }
         }
         anak.sort_by(|a, b| a.teks.cmp(&b.teks)); // sort_by is stable
@@ -224,7 +226,7 @@ fn gabung(op: char, x: &Rc<Node>, y: &Rc<Node>) -> Option<Rc<Node>> {
         if op == '/' && y.nilai.n == 0 {
             return None;
         }
-        anak = vec![Rc::clone(x), Rc::clone(y)];
+        anak = vec![Arc::clone(x), Arc::clone(y)];
         nilai = if op == '-' { x.nilai.sub(y.nilai) } else { x.nilai.div(y.nilai) };
         teks = format!("{} {} {}", kurung(x), op, kurung(y));
     }
@@ -235,20 +237,20 @@ fn gabung(op: char, x: &Rc<Node>, y: &Rc<Node>) -> Option<Rc<Node>> {
         dalam = dalam.max(t.kedalaman);
     }
     let kanon = bentuk(op, x, y, nilai);
-    Some(Rc::new(Node { nilai, op, operand: anak, teks, frac, kedalaman: 1 + dalam, kanon }))
+    Some(Arc::new(Node { nilai, op, operand: anak, teks, frac, kedalaman: 1 + dalam, kanon }))
 }
 
 fn rek(
-    items: &[Rc<Node>],
+    items: &[Arc<Node>],
     target: i64,
-    hasil: &mut BTreeMap<String, Rc<Node>>,
+    hasil: &mut BTreeMap<String, Arc<Node>>,
     unik: &mut BTreeSet<String>,
     panggilan: &mut i64,
 ) {
     *panggilan += 1;
     if items.len() == 1 {
         if items[0].nilai.sama(target) {
-            hasil.insert(items[0].teks.clone(), Rc::clone(&items[0]));
+            hasil.insert(items[0].teks.clone(), Arc::clone(&items[0]));
             let k = &items[0].kanon;
             unik.insert(if k.tanda > 0 { k.teks.clone() } else { format!("-({})", k.teks) });
         }
@@ -258,15 +260,32 @@ fn rek(
     for i in 0..items.len() {
         for j in (i + 1)..items.len() {
             let (a, b) = (&items[i], &items[j]);
-            let mut sisa: Vec<Rc<Node>> = items
+            let mut sisa: Vec<Arc<Node>> = items
                 .iter()
                 .enumerate()
                 .filter(|(k, _)| *k != i && *k != j)
-                .map(|(_, x)| Rc::clone(x))
+                .map(|(_, x)| Arc::clone(x))
                 .collect();
             for (m, &op) in OPS.iter().enumerate() {
                 let balik = m == 3 || m == 5;
-                let n = if balik { gabung(op, b, a) } else { gabung(op, a, b) };
+                let (x, y) = if balik { (b, a) } else { (a, b) };
+                if items.len() == 2 {
+                    // Last level: check the value first; build the node only on a hit.
+                    if op == '/' && y.nilai.n == 0 {
+                        continue;
+                    }
+                    let v = match op {
+                        '+' => x.nilai.add(y.nilai),
+                        '*' => x.nilai.mul(y.nilai),
+                        '-' => x.nilai.sub(y.nilai),
+                        _ => x.nilai.div(y.nilai),
+                    };
+                    if !v.sama(target) {
+                        *panggilan += 1;
+                        continue;
+                    }
+                }
+                let n = gabung(op, x, y);
                 if let Some(n) = n {
                     sisa.push(n);
                     rek(&sisa, target, hasil, unik, panggilan);
@@ -279,11 +298,11 @@ fn rek(
 
 /// Expressions with distinct text that evaluate to the target, the unique
 /// canonical solutions, and the call count.
-fn solve24(kartu: &[i64], target: i64) -> (Vec<Rc<Node>>, Vec<String>, i64) {
-    let items: Vec<Rc<Node>> = kartu
+fn solve24(kartu: &[i64], target: i64) -> (Vec<Arc<Node>>, Vec<String>, i64) {
+    let items: Vec<Arc<Node>> = kartu
         .iter()
         .map(|&x| {
-            Rc::new(Node { nilai: Frac::int(x), op: '\0', operand: vec![], teks: x.to_string(), frac: false, kedalaman: 0,
+            Arc::new(Node { nilai: Frac::int(x), op: '\0', operand: vec![], teks: x.to_string(), frac: false, kedalaman: 0,
                 kanon: Bentuk { tanda: 1, jenis: '\0', atas: vec![], bawah: vec![], teks: x.to_string() } })
         })
         .collect();
@@ -294,12 +313,12 @@ fn solve24(kartu: &[i64], target: i64) -> (Vec<Rc<Node>>, Vec<String>, i64) {
     (hasil.into_values().collect(), unik.into_iter().collect(), panggilan)
 }
 
-type Memo = BTreeMap<Vec<Frac>, Rc<BTreeSet<Frac>>>;
+type Memo = BTreeMap<Vec<Frac>, Arc<BTreeSet<Frac>>>;
 
 /// Set of all values reachable from `items` (sorted), memoized.
-fn terjangkau(items: &[Frac], memo: &mut Memo) -> Rc<BTreeSet<Frac>> {
+fn terjangkau(items: &[Frac], memo: &mut Memo) -> Arc<BTreeSet<Frac>> {
     if let Some(ada) = memo.get(items) {
-        return Rc::clone(ada);
+        return Arc::clone(ada);
     }
     let mut hasil = BTreeSet::new();
     if items.len() == 1 {
@@ -334,8 +353,8 @@ fn terjangkau(items: &[Frac], memo: &mut Memo) -> Rc<BTreeSet<Frac>> {
             }
         }
     }
-    let hasil = Rc::new(hasil);
-    memo.insert(items.to_vec(), Rc::clone(&hasil));
+    let hasil = Arc::new(hasil);
+    memo.insert(items.to_vec(), Arc::clone(&hasil));
     hasil
 }
 
@@ -348,7 +367,7 @@ struct Jenis {
 struct Tangan {
     kartu: Vec<i64>,
     bobot: i64,
-    solusi: Vec<Rc<Node>>,
+    solusi: Vec<Arc<Node>>,
     unik: Vec<String>,
     waktu: f64, // seconds
     panggilan: i64,
@@ -415,16 +434,35 @@ fn semua_tangan(maks: i64, bobot: &str) -> Vec<Jenis> {
     daftar
 }
 
-fn kumpulkan_data(daftar: &[Jenis], target: i64) -> Vec<Tangan> {
-    daftar
-        .iter()
-        .map(|j| {
-            let t0 = Instant::now();
-            let (solusi, unik, panggilan) = solve24(&j.kartu, target);
-            let waktu = t0.elapsed().as_secs_f64();
-            Tangan { kartu: j.kartu.clone(), bobot: j.bobot, solusi, unik, waktu, panggilan }
-        })
-        .collect()
+fn selesaikan(j: &Jenis, target: i64) -> Tangan {
+    let t0 = Instant::now();
+    let (solusi, unik, panggilan) = solve24(&j.kartu, target);
+    let waktu = t0.elapsed().as_secs_f64();
+    Tangan { kartu: j.kartu.clone(), bobot: j.bobot, solusi, unik, waktu, panggilan }
+}
+
+/// Solves every hand, using `jobs` threads. The order of `daftar` is kept.
+fn kumpulkan_data(daftar: &[Jenis], target: i64, jobs: usize) -> Vec<Tangan> {
+    if jobs <= 1 {
+        return daftar.iter().map(|j| selesaikan(j, target)).collect();
+    }
+    let berikut = AtomicUsize::new(0);
+    let kerja = || {
+        let mut bagian = Vec::new();
+        loop {
+            let i = berikut.fetch_add(1, Urutan::Relaxed);
+            match daftar.get(i) {
+                Some(j) => bagian.push((i, selesaikan(j, target))),
+                None => return bagian,
+            }
+        }
+    };
+    let mut semua: Vec<(usize, Tangan)> = std::thread::scope(|s| {
+        let pekerja: Vec<_> = (0..jobs.min(daftar.len())).map(|_| s.spawn(&kerja)).collect();
+        pekerja.into_iter().flat_map(|p| p.join().expect("thread gagal")).collect()
+    });
+    semua.sort_by_key(|(i, _)| *i);
+    semua.into_iter().map(|(_, t)| t).collect()
 }
 
 fn persen(bagian: f64, total: f64) -> f64 {
@@ -617,7 +655,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
     let n = h.bobot_solvable as f64;
     writeln!(
         s,
-        "Jenis tangan: {} | solvable untuk {}: {} jenis; berbobot {}%",
+        "Jenis kombinasi kartu: {} | solvable untuk {}: {} jenis; berbobot {}%",
         data.len(),
         target,
         jenis_ok,
@@ -630,7 +668,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
     let maks_solusi = h.dist.keys().next_back().copied().unwrap_or(0);
     write!(
         s,
-        "\n[1] Kesulitan\n  tangan dengan tepat 1 solusi: {} jenis, {}% dari tangan solvable\n  rata-rata solusi per tangan solvable: {}; maksimum: {}\n",
+        "\n[1] Kesulitan\n  kombinasi kartu dengan tepat 1 solusi: {} jenis, {}% dari kombinasi solvable\n  rata-rata solusi per kombinasi solvable: {}; maksimum: {}\n",
         h.jenis_tersulit,
         angka(persen(satu, n), 1),
         angka(if n > 0.0 { jumlah / n } else { 0.0 }, 1),
@@ -641,7 +679,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
     let bobot_pecahan = bobot_jika(data, |t| t.hanya_pecahan()) as f64;
     write!(
         s,
-        "\n[2] Hanya lewat pecahan\n  {} jenis tangan, {}% dari tangan solvable\n  kartu dengan porsi tertinggi: ",
+        "\n[2] Hanya lewat pecahan\n  {} jenis kombinasi kartu, {}% dari kombinasi solvable\n  kartu dengan porsi tertinggi: ",
         h.jenis_pecahan,
         angka(persen(bobot_pecahan, n), 1)
     )
@@ -670,7 +708,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
     writeln!(s, "  terendah : {}", daftar_target(urut.len().saturating_sub(5))).unwrap();
 
     let jumlah_pakai: i64 = h.pemakaian.iter().sum();
-    s.push_str("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)\n");
+    s.push_str("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)\n");
     for (i, op) in OPERATOR.iter().enumerate() {
         writeln!(
             s,
@@ -687,7 +725,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
         let isi: Vec<String> = m.iter().map(|(k, &v)| format!("{}: '{}%'", k, angka(persen(v as f64, n), 1))).collect();
         format!("{{{}}}", isi.join(", "))
     };
-    s.push_str("\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)\n");
+    s.push_str("\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)\n");
     writeln!(s, "  pasang kurung minimum: {}", cetak_map(&h.kurung_min)).unwrap();
     writeln!(s, "  kedalaman minimum    : {}", cetak_map(&h.dalam_min)).unwrap();
 
@@ -702,7 +740,7 @@ fn cetak_ringkasan(h: &Hasil, data: &[Tangan], target: i64) -> String {
         .collect();
     s.push_str(&p.join(", "));
 
-    s.push_str("\n\n[7] Komputasi (per jenis tangan, tanpa bobot)\n");
+    s.push_str("\n\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)\n");
     for (nama, k) in &h.komputasi {
         writeln!(
             s,
@@ -943,19 +981,19 @@ fn buat_grafik(h: &Hasil, data: &[Tangan], folder: &Path, target: i64) -> Result
         .collect();
     simpan_svg(
         &folder.join("1_kesulitan.svg"),
-        &[buat_panel("1. Jumlah solusi unik per tangan", "Jumlah solusi", "% tangan", dist_penuh)],
+        &[buat_panel("1. Jumlah solusi unik per kombinasi kartu", "Jumlah solusi", "% kombinasi", dist_penuh)],
         800,
     )?;
 
     let pecahan: Vec<(String, f64)> = h.rasio_pecahan.iter().map(|(k, v)| (k.to_string(), *v)).collect();
     simpan_svg(
         &folder.join("2_pecahan.svg"),
-        &[buat_panel("2. % tangan solvable yang hanya lewat pecahan, per kartu", "Nilai kartu", "%", pecahan)],
+        &[buat_panel("2. % kombinasi solvable yang hanya lewat pecahan, per kartu", "Nilai kartu", "%", pecahan)],
         800,
     )?;
 
     let tg_isi: Vec<(String, f64)> = h.target.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    let mut tg = buat_panel("3. % tangan solvable menurut target", "Target", "%", tg_isi);
+    let mut tg = buat_panel("3. % kombinasi solvable menurut target", "Target", "%", tg_isi);
     tg.garis = true;
     if (1..=100).contains(&target) {
         tg.sorot = Some((target - 1) as usize);
@@ -975,7 +1013,7 @@ fn buat_grafik(h: &Hasil, data: &[Tangan], folder: &Path, target: i64) -> Result
         &folder.join("4_operator.svg"),
         &[
             buat_panel("4a. Porsi pemakaian operator", "", "%", a_isi),
-            buat_panel("4b. % tangan yang WAJIB memakainya", "", "%", b_isi),
+            buat_panel("4b. % kombinasi yang WAJIB memakainya", "", "%", b_isi),
         ],
         900,
     )?;
@@ -985,8 +1023,8 @@ fn buat_grafik(h: &Hasil, data: &[Tangan], folder: &Path, target: i64) -> Result
     simpan_svg(
         &folder.join("5_kompleksitas.svg"),
         &[
-            buat_panel("5a. Pasang kurung minimum", "Pasang kurung", "% tangan solvable", kurung),
-            buat_panel("5b. Kedalaman pohon minimum", "Kedalaman", "% tangan solvable", dalam),
+            buat_panel("5a. Pasang kurung minimum", "Pasang kurung", "% kombinasi solvable", kurung),
+            buat_panel("5b. Kedalaman pohon minimum", "Kedalaman", "% kombinasi solvable", dalam),
         ],
         900,
     )?;
@@ -1007,7 +1045,7 @@ fn buat_grafik(h: &Hasil, data: &[Tangan], folder: &Path, target: i64) -> Result
     simpan_svg(
         &folder.join("7_komputasi.svg"),
         &[
-            buat_panel("7a. Waktu rata-rata per tangan", "", "ms", w_isi),
+            buat_panel("7a. Waktu rata-rata per kombinasi kartu", "", "ms", w_isi),
             buat_panel("7b. Panggilan rekursi rata-rata", "", "Panggilan", c_isi),
         ],
         800,
@@ -1021,6 +1059,7 @@ const BANTUAN: &str = "Analisis permainan 24
   --target N        target utama (default 24)
   --bobot MODE      dek | seragam (default dek)
   --folder NAMA     folder keluaran (default hasil/hasil_rs)
+  --jobs N          jumlah thread (default 1)
   --tanpa-grafik    lewati pembuatan grafik
 ";
 
@@ -1030,7 +1069,7 @@ fn baca_int(opsi: &str, s: &str) -> Result<i64, String> {
 
 fn jalankan() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (mut maks, mut target) = (13i64, 24i64);
+    let (mut maks, mut target, mut jobs) = (13i64, 24i64, 1i64);
     let (mut bobot, mut folder) = (String::from("dek"), String::from("hasil/hasil_rs"));
     let mut grafik = true;
     let mut i = 0;
@@ -1042,13 +1081,14 @@ fn jalankan() -> Result<(), String> {
                 return Ok(());
             }
             "--tanpa-grafik" => grafik = false,
-            "--maks" | "--target" | "--bobot" | "--folder" => {
+            "--maks" | "--target" | "--bobot" | "--folder" | "--jobs" => {
                 i += 1;
                 let v = args.get(i).ok_or_else(|| format!("{} butuh nilai", opsi))?;
                 match opsi {
                     "--maks" => maks = baca_int(opsi, v)?,
                     "--target" => target = baca_int(opsi, v)?,
                     "--bobot" => bobot = v.clone(),
+                    "--jobs" => jobs = baca_int(opsi, v)?,
                     _ => folder = v.clone(),
                 }
             }
@@ -1063,10 +1103,14 @@ fn jalankan() -> Result<(), String> {
         return Err("--bobot harus dek atau seragam".into());
     }
 
+    if jobs < 1 {
+        return Err("--jobs minimal 1".into());
+    }
+
     let dir = Path::new(&folder);
     fs::create_dir_all(dir).map_err(|e| format!("tidak bisa membuat folder {}: {}", folder, e))?;
     let daftar = semua_tangan(maks, &bobot);
-    let data = kumpulkan_data(&daftar, target);
+    let data = kumpulkan_data(&daftar, target, jobs as usize);
     let hasil = jalankan_analisis(&data, &daftar, maks);
 
     let teks = format!("Pembobotan: {} | kartu 1-{}\n{}", bobot, maks, cetak_ringkasan(&hasil, &data, target));

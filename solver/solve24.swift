@@ -374,6 +374,13 @@ func solve24(_ kartu: [Int], target: Int = 24, operatorDiizinkan: [String] = SEM
         return daftar
     }
 
+    // Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
+    func layak(_ op: String, _ x: Node, _ y: Node) -> Bool {
+        if op == "gabung" { return true }
+        guard let v = hitungBiner(op, x.nilai, y.nilai) else { return false }
+        return v == targetF || unary.contains { hitungUnary($0, v) == targetF }
+    }
+
     func rek(_ items: [Node]) {
         if items.count == 1 {
             let n = items[0]
@@ -387,6 +394,7 @@ func solve24(_ kartu: [Int], target: Int = 24, operatorDiizinkan: [String] = SEM
             for j in (i + 1)..<items.count {
                 let sisa = items.enumerated().filter { $0.offset != i && $0.offset != j }.map { $0.element }
                 for (op, x, y) in pasangan(items[i], items[j]) {
+                    if sisa.isEmpty && !layak(op, x, y) { continue }
                     guard let n = gabung(op, x, y) else { continue }
                     for v in varian(n, unary) {
                         rek(sisa + [v])

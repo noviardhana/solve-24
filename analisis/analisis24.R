@@ -20,6 +20,7 @@
 #   Rscript analisis/analisis24.R
 #   Rscript analisis/analisis24.R --bobot seragam --maks 9 --folder hasil/hasil_seragam
 #   Rscript analisis/analisis24.R --tanpa-grafik
+#   Rscript analisis/analisis24.R --jobs 4
 #
 # Hand percentages in the output are weighted, except analysis 7 (solver
 # cost), which is computed per hand type without weights.
@@ -191,6 +192,20 @@ solve24 <- function(kartu, target = 24) {
         sisa <- items[-c(i, j)]
         for (k in list(list("+", a, b), list("*", a, b), list("-", a, b),
                        list("-", b, a), list("/", a, b), list("/", b, a))) {
+          if (n == 2) {
+            # Last level: check the value first; build the node only on a hit.
+            op <- k[[1]]
+            x <- k[[2]]
+            y <- k[[3]]
+            if (op == "/" && y$p == 0) next
+            p <- switch(op, "+" = x$p * y$q + y$p * x$q, "-" = x$p * y$q - y$p * x$q,
+                        "*" = x$p * y$p, "/" = x$p * y$q)
+            q <- if (op == "/") x$q * y$p else x$q * y$q
+            if (p != target * q) {
+              panggilan <<- panggilan + 1
+              next
+            }
+          }
           baru <- gabung(k[[1]], k[[2]], k[[3]])
           if (!is.null(baru)) rek(c(sisa, list(baru)))
         }
@@ -268,32 +283,43 @@ semua_tangan <- function(maks = 13, bobot = "dek") {
   hasil
 }
 
-#' Solve every hand.
+#' Solve one hand and summarize it as a one-row data frame.
+selesaikan <- function(t, target) {
+  t0 <- proc.time()[["elapsed"]]
+  r <- solve24(t$kartu, target)
+  waktu <- proc.time()[["elapsed"]] - t0
+  s <- r$solusi
+  teks <- vapply(s, `[[`, "", "teks")
+  ada <- length(s) > 0
+  u <- r$unik
+  pola <- paste(sort(as.vector(table(t$kartu)), decreasing = TRUE), collapse = "")
+  d <- data.frame(
+    bobot = t$bobot, jumlah = length(u), solvable = ada,
+    hanya_pecahan = ada && all(vapply(s, `[[`, TRUE, "frac")),
+    kurung_min = if (ada) min(nchar(teks) - nchar(gsub("(", "", teks, fixed = TRUE))) else NA,
+    kedalaman_min = if (ada) min(vapply(s, `[[`, 0, "kedalaman")) else NA,
+    pola = NAMA_POLA[[pola]], maks = max(t$kartu),
+    waktu = waktu, panggilan = r$panggilan)
+  d$kartu <- list(t$kartu)
+  d$teks <- list(teks)
+  d$unik <- list(u)
+  d
+}
+
+#' Solve every hand, using `jobs` processes. The order of `daftar` is kept.
 #'
 #' @return Data frame with one row per hand type. List columns `kartu`, `teks`
 #'   and `unik` hold the card values, solution texts and unique solutions.
-kumpulkan_data <- function(daftar, target = 24) {
-  baris <- lapply(daftar, function(t) {
-    t0 <- proc.time()[["elapsed"]]
-    r <- solve24(t$kartu, target)
-    waktu <- proc.time()[["elapsed"]] - t0
-    s <- r$solusi
-    teks <- vapply(s, `[[`, "", "teks")
-    ada <- length(s) > 0
-    u <- r$unik
-    pola <- paste(sort(as.vector(table(t$kartu)), decreasing = TRUE), collapse = "")
-    d <- data.frame(
-      bobot = t$bobot, jumlah = length(u), solvable = ada,
-      hanya_pecahan = ada && all(vapply(s, `[[`, TRUE, "frac")),
-      kurung_min = if (ada) min(nchar(teks) - nchar(gsub("(", "", teks, fixed = TRUE))) else NA,
-      kedalaman_min = if (ada) min(vapply(s, `[[`, 0, "kedalaman")) else NA,
-      pola = NAMA_POLA[[pola]], maks = max(t$kartu),
-      waktu = waktu, panggilan = r$panggilan)
-    d$kartu <- list(t$kartu)
-    d$teks <- list(teks)
-    d$unik <- list(u)
-    d
-  })
+kumpulkan_data <- function(daftar, target = 24, jobs = 1) {
+  if (jobs <= 1) {
+    baris <- lapply(daftar, selesaikan, target = target)
+  } else {
+    cl <- parallel::makeCluster(jobs)
+    on.exit(parallel::stopCluster(cl))
+    parallel::clusterExport(cl, c("OPERATOR", "NAMA_POLA", "fpb", "bentuk", "node", "kurung",
+                                  "gabung", "solve24"), envir = environment(solve24))
+    baris <- parallel::parLapplyLB(cl, daftar, selesaikan, target = target, chunk.size = 8)
+  }
   do.call(rbind, baris)
 }
 
@@ -415,21 +441,21 @@ cetak_ringkasan <- function(h, data, target) {
 
   ok <- data[data$solvable, ]
   bobot_ok <- sum(ok$bobot)
-  tulis(sprintf("Jenis tangan: %d | solvable untuk %d: %d jenis; berbobot %.1f%%",
+  tulis(sprintf("Jenis kombinasi kartu: %d | solvable untuk %d: %d jenis; berbobot %.1f%%",
                 nrow(data), target, nrow(ok), persen(bobot_ok, sum(data$bobot))))
 
   dist <- h$kesulitan$dist
   jml <- as.numeric(names(dist))
   satu <- sum(dist[jml == 1])
   tulis("\n[1] Kesulitan")
-  tulis(sprintf("  tangan dengan tepat 1 solusi: %d jenis, %.1f%% dari tangan solvable",
+  tulis(sprintf("  kombinasi kartu dengan tepat 1 solusi: %d jenis, %.1f%% dari kombinasi solvable",
                 length(h$kesulitan$tersulit), persen(satu, bobot_ok)))
-  tulis(sprintf("  rata-rata solusi per tangan solvable: %.1f; maksimum: %d",
+  tulis(sprintf("  rata-rata solusi per kombinasi solvable: %.1f; maksimum: %d",
                 sum(jml * dist) / max(bobot_ok, 1), as.integer(max(jml))))
 
   rasio <- h$pecahan$rasio
   tulis("\n[2] Hanya lewat pecahan")
-  tulis(sprintf("  %d jenis tangan, %.1f%% dari tangan solvable", length(h$pecahan$hanya),
+  tulis(sprintf("  %d jenis kombinasi kartu, %.1f%% dari kombinasi solvable", length(h$pecahan$hanya),
                 persen(sum(ok$bobot[ok$hanya_pecahan]), bobot_ok)))
   tulis("  kartu dengan porsi tertinggi: ",
         daftar_persen(head(rasio[order(-rasio)], 3)))
@@ -446,7 +472,7 @@ cetak_ringkasan <- function(h, data, target) {
   tulis("  terendah : ", daftar_persen(tail(urut, 5)))
 
   o <- h$operator
-  tulis("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)")
+  tulis("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)")
   for (op in OPERATOR) {
     tulis(sprintf("  %s: %5.1f%% | %5.1f%% | %5.1f%%", op,
                   persen(o$pemakaian[[op]], sum(o$pemakaian)),
@@ -454,7 +480,7 @@ cetak_ringkasan <- function(h, data, target) {
   }
 
   k <- h$kompleksitas
-  tulis("\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)")
+  tulis("\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)")
   tulis("  pasang kurung minimum: ", peta_persen(persen(k$kurung, o$n)))
   tulis("  kedalaman minimum    : ", peta_persen(persen(k$dalam, o$n)))
 
@@ -464,7 +490,7 @@ cetak_ringkasan <- function(h, data, target) {
   tulis("  pola     : ", paste(sprintf("%s: %.1f%% solvable (muncul %.2f%%)",
         rownames(j$pola), j$pola[, "solvable"], j$pola[, "muncul"]), collapse = ", "))
 
-  tulis("\n[7] Komputasi (per jenis tangan, tanpa bobot)")
+  tulis("\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)")
   km <- h$komputasi
   for (nama in rownames(km)) {
     tulis(sprintf("  %-15s rata-rata %.2f ms, maks %.2f ms, panggilan rata-rata %.0f",
@@ -498,16 +524,16 @@ buat_grafik <- function(h, data, folder, target) {
   dist <- h$kesulitan$dist
 
   simpan("1_kesulitan.png", function() {
-    barplot(persen(dist, sum(data$bobot)), main = "1. Jumlah solusi unik per tangan",
-            xlab = "Jumlah solusi", ylab = "% tangan")
+    barplot(persen(dist, sum(data$bobot)), main = "1. Jumlah solusi unik per kombinasi kartu",
+            xlab = "Jumlah solusi", ylab = "% kombinasi")
   })
   simpan("2_pecahan.png", function() {
-    barplot(h$pecahan$rasio, main = "2. % tangan solvable yang hanya lewat pecahan",
+    barplot(h$pecahan$rasio, main = "2. % kombinasi solvable yang hanya lewat pecahan",
             xlab = "Nilai kartu", ylab = "%")
   })
   simpan("3_target.png", function() {
     tg <- h$target
-    plot(as.numeric(names(tg)), tg, type = "l", main = "3. % tangan solvable menurut target",
+    plot(as.numeric(names(tg)), tg, type = "l", main = "3. % kombinasi solvable menurut target",
          xlab = "Target", ylab = "%")
     nama <- as.character(target)
     if (nama %in% names(tg)) {
@@ -517,13 +543,13 @@ buat_grafik <- function(h, data, folder, target) {
   }, 9)
   if (any(data$solvable)) simpan("4_operator.png", function() {
     barplot(persen(o$pemakaian, sum(o$pemakaian)), main = "4a. Porsi pemakaian operator", ylab = "%")
-    barplot(persen(o$wajib, o$n), main = "4b. % tangan yang WAJIB memakainya", ylab = "%")
+    barplot(persen(o$wajib, o$n), main = "4b. % kombinasi yang WAJIB memakainya", ylab = "%")
   }, 9, 2)
   if (any(data$solvable)) simpan("5_kompleksitas.png", function() {
     barplot(persen(k$kurung, o$n), main = "5a. Pasang kurung minimum",
-            xlab = "Pasang kurung", ylab = "% tangan solvable")
+            xlab = "Pasang kurung", ylab = "% kombinasi solvable")
     barplot(persen(k$dalam, o$n), main = "5b. Kedalaman pohon minimum",
-            xlab = "Kedalaman", ylab = "% tangan solvable")
+            xlab = "Kedalaman", ylab = "% kombinasi solvable")
   }, 9, 2)
   simpan("6_jangkauan.png", function() {
     if (length(j$jangkauan) == 0) {
@@ -537,7 +563,7 @@ buat_grafik <- function(h, data, folder, target) {
   }, 10, 2)
   simpan("7_komputasi.png", function() {
     km <- h$komputasi[1:2, ]
-    barplot(km[, "rata"], main = "7a. Waktu rata-rata per tangan", ylab = "ms", cex.names = 0.8)
+    barplot(km[, "rata"], main = "7a. Waktu rata-rata per kombinasi kartu", ylab = "ms", cex.names = 0.8)
     barplot(km[, "panggilan"], main = "7b. Panggilan rekursi rata-rata",
             ylab = "Panggilan", cex.names = 0.8)
   }, 8, 2)
@@ -546,7 +572,7 @@ buat_grafik <- function(h, data, folder, target) {
 #' Read arguments, run the analyses, then save the summary, CSV, and charts.
 main <- function() {
   argumen <- commandArgs(trailingOnly = TRUE)
-  a <- list(maks = "13", target = "24", bobot = "dek", folder = "hasil/hasil_r")
+  a <- list(maks = "13", target = "24", jobs = "1", bobot = "dek", folder = "hasil/hasil_r")
   grafik <- TRUE
   i <- 1
   while (i <= length(argumen)) {
@@ -566,9 +592,12 @@ main <- function() {
   if (!(maks %in% 1:100)) stop("--maks harus bilangan bulat 1-100")
   if (is.na(target) || target != round(target)) stop("--target harus bilangan bulat")
 
+  jobs <- suppressWarnings(as.numeric(a$jobs))
+  if (is.na(jobs) || jobs < 1 || jobs != round(jobs)) stop("--jobs harus bilangan bulat >= 1")
+
   dir.create(a$folder, showWarnings = FALSE, recursive = TRUE)
   daftar <- semua_tangan(maks, a$bobot)
-  data <- kumpulkan_data(daftar, target)
+  data <- kumpulkan_data(daftar, target, jobs)
   hasil <- jalankan_analisis(data, daftar)
 
   teks <- c(sprintf("Pembobotan: %s | kartu 1-%d", a$bobot, maks),

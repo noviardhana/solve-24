@@ -308,6 +308,19 @@ solve24 <- function(kartu, target = 24, operator = SEMUA, maks_solusi = 0) {
   dilihat <- new.env()
   jumlah <- 0
 
+  # Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
+  layak <- function(op, x, y) {
+    if (op == "gabung") return(TRUE)
+    v <- hitung_biner(op, x$v, y$v)
+    if (is.null(v)) return(FALSE)
+    if (v[1] == target * v[2]) return(TRUE)
+    for (u in unary) {
+      w <- hitung_unary(u, v)
+      if (!is.null(w) && w[1] == target * w[2]) return(TRUE)
+    }
+    FALSE
+  }
+
   rek <- function(items) {
     n <- length(items)
     if (n == 1) {
@@ -329,6 +342,7 @@ solve24 <- function(kartu, target = 24, operator = SEMUA, maks_solusi = 0) {
             if (balik && op %in% KOMUTATIF_ASOSIATIF) next
             x <- items[[if (balik) j else i]]
             y <- items[[if (balik) i else j]]
+            if (length(sisa) == 0 && !layak(op, x, y)) next
             baru <- gabung(op, x, y)
             if (!is.null(baru)) {
               for (v in varian(baru, unary)) rek(c(sisa, list(v)))

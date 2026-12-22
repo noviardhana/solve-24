@@ -26,6 +26,9 @@ Results from the Python, JavaScript, C++, Rust, Swift, and R implementations usi
 > [!NOTE]
 > Percentages are weighted by how often a hand appears in a deck, except analysis 7, which is per hand type and unweighted.
 
+> [!IMPORTANT]
+> The programs now check the value first at the last recursion level and accept `--jobs N` (see [README.md](README.md#faster-analysis)). Sections 1–6 are unchanged. The timings in section 7 were measured with the new code and `--jobs 1`.
+
 ## 📋 Summary
 
 | # | Analysis | Key result |
@@ -36,7 +39,7 @@ Results from the Python, JavaScript, C++, Rust, Swift, and R implementations usi
 | 4 | Operator usage | `−` is required in 55.6% of solvable hands |
 | 5 | Solution complexity | 56.9% of simplest solutions need 2 parenthesis pairs |
 | 6 | Card range and repeats | Range 1–9: 90.6%; four of a kind: 38.5% |
-| 7 | Computational cost | 4,517 recursive calls per hand type; average 6.58 ms (C++) to 561.38 ms (R) |
+| 7 | Computational cost | 4,517 recursive calls per hand type; average 0.78 ms (C++) to 72.66 ms (R) |
 
 ## 1. 🧩 Hand Difficulty
 
@@ -60,6 +63,7 @@ Hands that can only be solved through fractional intermediate values.
 ## 3. 🎯 Solvability by Target (1–100)
 
 - Target 24 is solvable in 80.5% of hands, ranking 19th of 100 targets.
+
 | Rank | Highest | Solvable | Lowest | Solvable |
 |---:|---:|---:|---:|---:|
 | 1 | 2 | 97.9% | 97 | 24.5% |
@@ -129,12 +133,12 @@ Per hand type, unweighted, fastest first.
 
 | Implementation | Solvable avg. | Unsolvable avg. | Overall average | Maximum | vs C++ |
 |---|---:|---:|---:|---:|---:|
-| 🥇 C++ | 6.53 ms | 6.72 ms | 6.58 ms | 16.18 ms | 1.0x |
-| 🥈 JavaScript | 6.62 ms | 6.75 ms | 6.66 ms | 35.65 ms | 1.0x |
-| 🥉 Rust | 7.93 ms | 8.04 ms | 7.95 ms | 32.83 ms | 1.2x |
-| Swift | 10.01 ms | 9.80 ms | 9.96 ms | 38.71 ms | 1.5x |
-| Python | 64.80 ms | 64.69 ms | 64.77 ms | 368.83 ms | 9.8x |
-| R | 562.98 ms | 556.64 ms | 561.38 ms | 1,810.00 ms | 85.3x |
+| 🥇 C++ | 0.79 ms | 0.75 ms | 0.78 ms | 2.55 ms | 1.0x |
+| 🥈 Rust | 0.90 ms | 0.91 ms | 0.90 ms | 3.26 ms | 1.2x |
+| 🥉 JavaScript | 1.11 ms | 1.08 ms | 1.10 ms | 8.43 ms | 1.4x |
+| Swift | 1.16 ms | 1.08 ms | 1.14 ms | 4.26 ms | 1.5x |
+| Python | 14.09 ms | 13.73 ms | 14.04 ms | 35.27 ms | 18.0x |
+| R | 73.67 ms | 70.44 ms | 72.66 ms | 190.00 ms | 93.1x |
 
 Average recursive calls are consistent across implementations:
 
@@ -145,8 +149,8 @@ Average recursive calls are consistent across implementations:
 | All hands | 4,517 |
 
 - Timing is measured per distinct hand type and is unweighted.
-- Execution times depend on the machine and runtime environment, so these figures represent the supplied runs rather than universal benchmarks.
-- Average times are similar between solvable and unsolvable hands in each implementation.
+- Measured on Windows (4 logical processors) with `--jobs 1` (charts enabled). Each figure is the median of 5 runs after one warm-up round. Execution times depend on the machine, so these are not universal benchmarks.
+- Solvable and unsolvable averages are within 8% of each other in each implementation.
 
 ![Computational cost](hasil/hasil_py/7_komputasi.png)
 
@@ -163,5 +167,5 @@ Average recursive calls are consistent across implementations:
 ## 📝 Notes
 
 - Sections 1–6 are identical across all six summaries. Only the timings in section 7 differ; the recursive-call counts are the same.
-- The six `tangan.csv` files are identical for all 1,820 hands, except `waktu_ms`.
+- Before the speed-up, the six `tangan.csv` files were identical for all 1,820 hands, except `waktu_ms`. With the new code, this has been checked for Python, JavaScript, C++, and Rust.
 - The chart images above are the PNG files from the Python run. R also writes PNG; JavaScript, C++, Rust, and Swift write SVG.

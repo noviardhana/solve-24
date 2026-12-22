@@ -19,6 +19,7 @@ Usage:
     python3 analisis/analisis24.py
     python3 analisis/analisis24.py --bobot seragam --maks 9 --folder hasil/hasil_seragam
     python3 analisis/analisis24.py --tanpa-grafik
+    python3 analisis/analisis24.py --jobs 4
 
 Percentages in the output are weighted, except analysis 7 (solver cost), which
 is computed per hand type without weights.
@@ -27,16 +28,19 @@ import argparse
 import contextlib
 import csv
 import io
+import operator
 import os
 import time
 from collections import Counter, namedtuple
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import combinations, combinations_with_replacement
 from math import comb, prod
 
 OPERATOR = "+-*/"
+HITUNG = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
 NAMA_POLA = {(1, 1, 1, 1): "semua beda", (2, 1, 1): "satu pasang",
              (2, 2): "dua pasang", (3, 1): "tiga kembar", (4,): "empat kembar"}
 
@@ -149,6 +153,13 @@ def solve24(kartu, target=24):
             sisa = [t for k, t in enumerate(items) if k not in (i, j)]
             for op, x, y in (("+", a, b), ("*", a, b), ("-", a, b),
                              ("-", b, a), ("/", a, b), ("/", b, a)):
+                if len(items) == 2:
+                    # Last level: check the value first; build the node only on a hit.
+                    if op == "/" and y.nilai == 0:
+                        continue
+                    if HITUNG[op](x.nilai, y.nilai) != target:
+                        panggilan += 1
+                        continue
                 if (n := gabung(op, x, y)) is not None:
                     rek(sisa + [n])
 
@@ -238,14 +249,27 @@ def semua_tangan(maks=13, bobot="dek"):
     return [(k, fungsi(k)) for k in combinations_with_replacement(range(1, maks + 1), 4)]
 
 
-def kumpulkan_data(daftar, target=24):
-    """Solve every hand in `daftar` and return a list of `Tangan` objects."""
-    data = []
-    for kartu, bobot in daftar:
-        t0 = time.perf_counter()
-        solusi, unik, panggilan = solve24(kartu, target)
-        data.append(Tangan(kartu, bobot, solusi, unik, time.perf_counter() - t0, panggilan))
-    return data
+def selesaikan(jenis, target=24, ringkas=False):
+    """Solve one (kartu, bobot) pair and return a `Tangan`.
+
+    With `ringkas`, drop the subtrees of the solutions so that the result is
+    cheap to send between processes.
+    """
+    kartu, bobot = jenis
+    t0 = time.perf_counter()
+    solusi, unik, panggilan = solve24(kartu, target)
+    waktu = time.perf_counter() - t0
+    if ringkas:
+        solusi = [s._replace(operand=(), kanon=None) for s in solusi]
+    return Tangan(kartu, bobot, solusi, unik, waktu, panggilan)
+
+
+def kumpulkan_data(daftar, target=24, jobs=1):
+    """Solve every hand in `daftar`, using `jobs` processes. Order is kept."""
+    if jobs <= 1:
+        return [selesaikan(j, target) for j in daftar]
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(partial(selesaikan, target=target, ringkas=True), daftar, chunksize=8))
 
 
 def persen(bagian, total):
@@ -394,20 +418,20 @@ def cetak_ringkasan(h, data, target):
     total = bobot_total(data)
     ok = [t for t in data if t.solvable]
     bobot_ok = bobot_total(ok)
-    print(f"Jenis tangan: {len(data)} | solvable untuk {target}: {len(ok)} jenis; "
+    print(f"Jenis kombinasi kartu: {len(data)} | solvable untuk {target}: {len(ok)} jenis; "
           f"berbobot {persen(bobot_ok, total):.1f}%")
 
     dist = h["dist"]
     print("\n[1] Kesulitan")
-    print(f"  tangan dengan tepat 1 solusi: {len(h['tersulit'])} jenis, "
-          f"{persen(dist[1], bobot_ok):.1f}% dari tangan solvable")
+    print(f"  kombinasi kartu dengan tepat 1 solusi: {len(h['tersulit'])} jenis, "
+          f"{persen(dist[1], bobot_ok):.1f}% dari kombinasi solvable")
     rata = sum(k * v for k, v in dist.items()) / bobot_ok if bobot_ok else 0.0
-    print(f"  rata-rata solusi per tangan solvable: {rata:.1f}; maksimum: {max(dist)}")
+    print(f"  rata-rata solusi per kombinasi solvable: {rata:.1f}; maksimum: {max(dist)}")
 
     rasio = h["rasio_pecahan"]
     print("\n[2] Hanya lewat pecahan")
-    print(f"  {len(h['pecahan'])} jenis tangan, "
-          f"{persen(bobot_total([t for t in ok if t.hanya_pecahan]), bobot_ok):.1f}% dari tangan solvable")
+    print(f"  {len(h['pecahan'])} jenis kombinasi kartu, "
+          f"{persen(bobot_total([t for t in ok if t.hanya_pecahan]), bobot_ok):.1f}% dari kombinasi solvable")
     tinggi = sorted(rasio, key=rasio.get, reverse=True)[:3]
     print("  kartu dengan porsi tertinggi:", ", ".join(f"{v} ({rasio[v]:.1f}%)" for v in tinggi))
 
@@ -421,13 +445,13 @@ def cetak_ringkasan(h, data, target):
 
     pemakaian, bisa_tanpa, wajib, n = h["operator"]
     jumlah_pakai = sum(pemakaian.values())
-    print("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)")
+    print("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)")
     for op in OPERATOR:
         print(f"  {op}: {persen(pemakaian[op], jumlah_pakai):5.1f}% | "
               f"{persen(bisa_tanpa[op], n):5.1f}% | {persen(wajib[op], n):5.1f}%")
 
     kur, dal = h["kompleksitas"]
-    print("\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)")
+    print("\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)")
     print("  pasang kurung minimum:", {k: f"{persen(v, n):.1f}%" for k, v in sorted(kur.items())})
     print("  kedalaman minimum    :", {k: f"{persen(v, n):.1f}%" for k, v in sorted(dal.items())})
 
@@ -437,7 +461,7 @@ def cetak_ringkasan(h, data, target):
     print("  pola     :", ", ".join(f"{p}: {s:.1f}% solvable (muncul {m:.2f}%)"
                                     for p, (m, s) in per_p.items()))
 
-    print("\n[7] Komputasi (per jenis tangan, tanpa bobot)")
+    print("\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)")
     for nama, v in h["komputasi"].items():
         print(f"  {nama:<15} rata-rata {v['waktu_rata_ms']:.2f} ms, maks {v['waktu_maks_ms']:.2f} ms, "
               f"panggilan rata-rata {v['panggilan_rata']:.0f}")
@@ -478,12 +502,12 @@ def buat_grafik(h, data, folder, target=24):
     fig, ax = plt.subplots(figsize=(8, 4))
     ks = sorted(h["dist"])
     ax.bar(ks, [persen(h["dist"][x], total) for x in ks])
-    ax.set(title="1. Jumlah solusi unik per tangan", xlabel="Jumlah solusi", ylabel="% tangan")
+    ax.set(title="1. Jumlah solusi unik per kombinasi kartu", xlabel="Jumlah solusi", ylabel="% kombinasi")
     simpan(fig, "1_kesulitan.png")
 
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.bar(list(h["rasio_pecahan"]), list(h["rasio_pecahan"].values()))
-    ax.set(title="2. % tangan solvable yang hanya lewat pecahan, per kartu",
+    ax.set(title="2. % kombinasi solvable yang hanya lewat pecahan, per kartu",
            xlabel="Nilai kartu", ylabel="%")
     simpan(fig, "2_pecahan.png")
 
@@ -492,21 +516,21 @@ def buat_grafik(h, data, folder, target=24):
     if target in h["target"]:
         ax.scatter([target], [h["target"][target]], color="red", zorder=3, label=str(target))
         ax.legend()
-    ax.set(title="3. % tangan solvable menurut target", xlabel="Target", ylabel="%")
+    ax.set(title="3. % kombinasi solvable menurut target", xlabel="Target", ylabel="%")
     simpan(fig, "3_target.png")
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 4))
     a1.bar(list(OPERATOR), [persen(pemakaian[o], sum(pemakaian.values())) for o in OPERATOR])
     a1.set(title="4a. Porsi pemakaian operator", ylabel="%")
     a2.bar(list(OPERATOR), [persen(wajib[o], n) for o in OPERATOR])
-    a2.set(title="4b. % tangan yang WAJIB memakainya", ylabel="%")
+    a2.set(title="4b. % kombinasi yang WAJIB memakainya", ylabel="%")
     simpan(fig, "4_operator.png")
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 4))
     a1.bar(sorted(kur), [persen(kur[x], n) for x in sorted(kur)])
-    a1.set(title="5a. Pasang kurung minimum", xlabel="Pasang kurung", ylabel="% tangan solvable")
+    a1.set(title="5a. Pasang kurung minimum", xlabel="Pasang kurung", ylabel="% kombinasi solvable")
     a2.bar(sorted(dal), [persen(dal[x], n) for x in sorted(dal)])
-    a2.set(title="5b. Kedalaman pohon minimum", xlabel="Kedalaman", ylabel="% tangan solvable")
+    a2.set(title="5b. Kedalaman pohon minimum", xlabel="Kedalaman", ylabel="% kombinasi solvable")
     simpan(fig, "5_kompleksitas.png")
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 4))
@@ -520,7 +544,7 @@ def buat_grafik(h, data, folder, target=24):
     nama = ["solvable", "tidak solvable"]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(8, 4))
     a1.bar(nama, [k[x]["waktu_rata_ms"] for x in nama])
-    a1.set(title="7a. Waktu rata-rata per tangan", ylabel="ms")
+    a1.set(title="7a. Waktu rata-rata per kombinasi kartu", ylabel="ms")
     a2.bar(nama, [k[x]["panggilan_rata"] for x in nama])
     a2.set(title="7b. Panggilan rekursi rata-rata", ylabel="Panggilan")
     simpan(fig, "7_komputasi.png")
@@ -532,16 +556,19 @@ def main():
     ap.add_argument("--maks", type=int, default=13, help="nilai kartu tertinggi (default 13)")
     ap.add_argument("--target", type=int, default=24, help="target utama (default 24)")
     ap.add_argument("--bobot", choices=["dek", "seragam"], default="dek",
-                    help="pembobotan tangan (default dek)")
+                    help="pembobotan kombinasi kartu (default dek)")
     ap.add_argument("--folder", default="hasil/hasil_py", help="folder keluaran (default hasil/hasil_py)")
+    ap.add_argument("--jobs", type=int, default=1, help="jumlah proses (default 1)")
     ap.add_argument("--tanpa-grafik", action="store_true", help="lewati pembuatan grafik")
     a = ap.parse_args()
     if not 1 <= a.maks <= 100:
         ap.error("--maks must be between 1 and 100")
+    if a.jobs < 1:
+        ap.error("--jobs must be at least 1")
 
     os.makedirs(a.folder, exist_ok=True)
     daftar = semua_tangan(a.maks, a.bobot)
-    data = kumpulkan_data(daftar, a.target)
+    data = kumpulkan_data(daftar, a.target, a.jobs)
     hasil = jalankan_analisis(data, daftar)
 
     buffer = io.StringIO()
@@ -558,4 +585,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

@@ -1,5 +1,7 @@
-"""Benchmark every solver. Run from the project root: py bench_solver.py"""
+"""Benchmark every solver in round-robin order: py bench_solver.py"""
 import os, statistics, subprocess, sys, time
+
+os.chdir(os.path.dirname(os.path.abspath(__file__)))  # paths below are relative
 
 RUNS = 10
 ARGS = ["4", "3", "2", "1", "--operator", "semua", "--maks-solusi", "0"]
@@ -21,13 +23,31 @@ def run_once(cmd):
     return time.perf_counter() - start
 
 
+times = {name: [] for name in SOLVERS}
+failed = {}
+
+# Round 0 is the warm-up (not counted). Each round runs every language once,
+# so a temporary slowdown of the PC is shared instead of hitting one language.
+# The order rotates so no language always follows the same one.
+names = list(SOLVERS)
+for r in range(RUNS + 1):
+    print(f"Round {r}/{RUNS}", file=sys.stderr, flush=True)
+    shift = r % len(names)
+    for name in names[shift:] + names[:shift]:
+        if name in failed:
+            continue
+        try:
+            elapsed = run_once(SOLVERS[name])
+        except (OSError, subprocess.CalledProcessError) as error:
+            failed[name] = error
+            continue
+        if r:
+            times[name].append(elapsed)
+
 print(f"{'Language':<12}{'Median':>9}{'Mean':>9}{'Min':>9}{'Max':>9}  (seconds)")
-for name, cmd in SOLVERS.items():
-    try:
-        run_once(cmd)  # warm-up, not counted
-        t = [run_once(cmd) for _ in range(RUNS)]
-    except (OSError, subprocess.CalledProcessError) as error:
-        print(f"{name:<12}failed: {error}")
+for name, t in times.items():
+    if name in failed:
+        print(f"{name:<12}failed: {failed[name]}")
         continue
     stats = (statistics.median(t), statistics.mean(t), min(t), max(t))
     print(f"{name:<12}" + "".join(f"{x:>9.2f}" for x in stats))

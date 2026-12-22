@@ -247,6 +247,13 @@ def solve24(kartu, target=24, operator=SEMUA, maks_solusi=None):
             if op not in KOMUTATIF_ASOSIATIF:
                 yield op, b, a
 
+    def layak(op, x, y):
+        """Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?"""
+        if op == "gabung":
+            return True
+        nilai = hitung_biner(op, x.nilai, y.nilai)
+        return nilai is not None and (nilai == target or any(hitung_unary(u, nilai) == target for u in unary))
+
     def rek(items):
         if len(items) == 1:
             n = items[0]
@@ -261,6 +268,8 @@ def solve24(kartu, target=24, operator=SEMUA, maks_solusi=None):
         for i, j in combinations(range(len(items)), 2):
             sisa = [t for k, t in enumerate(items) if k not in (i, j)]
             for op, x, y in pasangan(items[i], items[j]):
+                if not sisa and not layak(op, x, y):
+                    continue  # jangan susun teks untuk hasil yang pasti dibuang
                 if (n := gabung(op, x, y)) is not None:
                     for v in varian(n, unary):
                         rek(sisa + [v])

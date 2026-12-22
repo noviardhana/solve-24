@@ -1,12 +1,12 @@
 Pembobotan: dek | kartu 1-13
-Jenis tangan: 1820 | solvable untuk 24: 1362 jenis; berbobot 80.5%
+Jenis kombinasi kartu: 1820 | solvable untuk 24: 1362 jenis; berbobot 80.5%
 
 [1] Kesulitan
-  tangan dengan tepat 1 solusi: 450 jenis, 28.8% dari tangan solvable
-  rata-rata solusi per tangan solvable: 2.7; maksimum: 12
+  kombinasi kartu dengan tepat 1 solusi: 450 jenis, 28.8% dari kombinasi solvable
+  rata-rata solusi per kombinasi solvable: 2.7; maksimum: 12
 
 [2] Hanya lewat pecahan
-  16 jenis tangan, 0.8% dari tangan solvable
+  16 jenis kombinasi kartu, 0.8% dari kombinasi solvable
   kartu dengan porsi tertinggi: 5 (1.3%), 1 (1.2%), 4 (1.0%)
 
 [3] Target 1-100
@@ -14,13 +14,13 @@ Jenis tangan: 1820 | solvable untuk 24: 1362 jenis; berbobot 80.5%
   tertinggi: 2 (97.9%), 3 (94.2%), 4 (92.8%), 6 (90.8%), 5 (89.5%)
   terendah : 93 (30.0%), 95 (29.0%), 94 (27.2%), 89 (26.6%), 97 (24.5%)
 
-[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)
+[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)
   +:  26.6% |  87.4% |  12.6%
   -:  28.9% |  44.4% |  55.6%
   *:  35.2% |  57.4% |  42.6%
   /:   9.3% |  88.2% |  11.8%
 
-[5] Kompleksitas (solusi paling sederhana, % tangan solvable)
+[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)
   pasang kurung minimum: {0: '6.0%', 1: '37.1%', 2: '56.9%'}
   kedalaman minimum    : {1: '6.0%', 2: '74.5%', 3: '19.5%'}
 
@@ -28,7 +28,7 @@ Jenis tangan: 1820 | solvable untuk 24: 1362 jenis; berbobot 80.5%
   jangkauan: 1-9: 90.6%, 1-10: 87.5%, 1-13: 80.5%
   pola     : semua beda: 84.9% solvable (muncul 67.61%), satu pasang: 72.1% solvable (muncul 30.42%), dua pasang: 57.7% solvable (muncul 1.04%), tiga kembar: 55.1% solvable (muncul 0.92%), empat kembar: 38.5% solvable (muncul 0.00%)
 
-[7] Komputasi (per jenis tangan, tanpa bobot)
-  solvable        rata-rata 562.98 ms, maks 1810.00 ms, panggilan rata-rata 4524
-  tidak solvable  rata-rata 556.64 ms, maks 1700.00 ms, panggilan rata-rata 4495
-  semua           rata-rata 561.38 ms, maks 1810.00 ms, panggilan rata-rata 4517
+[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)
+  solvable        rata-rata 73.40 ms, maks 190.00 ms, panggilan rata-rata 4524
+  tidak solvable  rata-rata 69.72 ms, maks 150.00 ms, panggilan rata-rata 4495
+  semua           rata-rata 72.47 ms, maks 190.00 ms, panggilan rata-rata 4517

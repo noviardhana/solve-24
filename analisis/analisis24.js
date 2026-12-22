@@ -20,6 +20,7 @@
 //   node analisis/analisis24.js
 //   node analisis/analisis24.js --bobot seragam --maks 9 --folder hasil/hasil_seragam
 //   node analisis/analisis24.js --tanpa-grafik
+//   node analisis/analisis24.js --jobs 4
 //
 // Percentages in the output are weighted, except analysis 7 (solver cost),
 // which is computed per hand type without weights.
@@ -27,6 +28,12 @@
 
 const fs = require("fs");
 const path = require("path");
+const {
+  Worker,
+  isMainThread,
+  parentPort,
+  workerData,
+} = require("worker_threads");
 
 const OPERATOR = ["+", "-", "*", "/"];
 const NAMA_POLA = [
@@ -186,6 +193,17 @@ function solve24(kartu, target = 24) {
           ["/", a, b],
           ["/", b, a],
         ]) {
+          if (items.length === 2) {
+            // Last level: check the value first; build the node only on a hit.
+            if (op === "/" && y.nilai.n === 0) continue;
+            const hitung =
+              op === "+" ? tambah : op === "*" ? kali : op === "-" ? kurang : bagi;
+            const v = hitung(x.nilai, y.nilai);
+            if (v.d !== 1 || v.n !== target) {
+              panggilan++;
+              continue;
+            }
+          }
           const n = gabung(op, x, y);
           if (n !== null) rek([...sisa, n]);
         }
@@ -268,8 +286,7 @@ function semuaTangan(maks = 13, bobot = "dek") {
   return daftar;
 }
 
-function kumpulkanData(daftar, target = 24) {
-  return daftar.map(({ kartu, bobot }) => {
+function selesaikan({ kartu, bobot }, target) {
     const t0 = process.hrtime.bigint();
     const { solusi, unik, panggilan } = solve24(kartu, target);
     const waktuMs = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -290,8 +307,49 @@ function kumpulkanData(daftar, target = 24) {
       kedalamanMin: solvable
         ? Math.min(...solusi.map((s) => s.kedalaman))
         : null,
-    };
-  });
+  };
+}
+
+// Solves every hand, using `jobs` worker threads. The order of daftar is kept.
+async function kumpulkanData(daftar, target = 24, jobs = 1) {
+  if (jobs <= 1) return daftar.map((j) => selesaikan(j, target));
+  const jumlahPekerja = Math.min(jobs, daftar.length);
+  const data = new Array(daftar.length);
+  await Promise.all(
+    Array.from(
+      { length: jumlahPekerja },
+      (_, awal) =>
+        new Promise((selesai, gagal) => {
+          const w = new Worker(__filename, {
+            workerData: { daftar, target, awal, lompat: jumlahPekerja },
+          });
+          w.on("message", (bagian) => {
+            for (const [i, t] of bagian) data[i] = t;
+          });
+          w.on("error", gagal);
+          w.on("exit", (kode) =>
+            kode ? gagal(new Error(`worker berhenti (${kode})`)) : selesai(),
+          );
+        }),
+    ),
+  );
+  return data;
+}
+
+// Worker side: solve every `lompat`-th hand, starting at `awal`.
+function jalankanPekerja({ daftar, target, awal, lompat }) {
+  const bagian = [];
+  for (let i = awal; i < daftar.length; i += lompat) {
+    const t = selesaikan(daftar[i], target);
+    // Send only the fields the analyses read, to keep the copy small.
+    t.solusi = t.solusi.map(({ teks, frac, kedalaman }) => ({
+      teks,
+      frac,
+      kedalaman,
+    }));
+    bagian.push([i, t]);
+  }
+  parentPort.postMessage(bagian);
 }
 
 const persen = (bagian, total) => (total ? (100 * bagian) / total : 0);
@@ -456,7 +514,7 @@ function cetakRingkasan(h, data, target) {
   const ok = data.filter((t) => t.solvable);
   const { n } = h.operator;
   console.log(
-    `Jenis tangan: ${data.length} | solvable untuk ${target}: ${ok.length} jenis; ` +
+    `Jenis kombinasi kartu: ${data.length} | solvable untuk ${target}: ${ok.length} jenis; ` +
       `berbobot ${angka(persen(n, total))}%`,
   );
 
@@ -464,19 +522,19 @@ function cetakRingkasan(h, data, target) {
   const rata = n ? jumlah([...dist].map(([k, v]) => k * v)) / n : 0;
   console.log("\n[1] Kesulitan");
   console.log(
-    `  tangan dengan tepat 1 solusi: ${tersulit.length} jenis, ` +
-      `${angka(persen(dist.get(1) || 0, n))}% dari tangan solvable`,
+    `  kombinasi kartu dengan tepat 1 solusi: ${tersulit.length} jenis, ` +
+      `${angka(persen(dist.get(1) || 0, n))}% dari kombinasi solvable`,
   );
   console.log(
-    `  rata-rata solusi per tangan solvable: ${angka(rata)}; ` +
+    `  rata-rata solusi per kombinasi solvable: ${angka(rata)}; ` +
       `maksimum: ${[...dist.keys()].pop()}`,
   );
 
   const { pecahan: hanya, rasio } = h.pecahan;
   console.log("\n[2] Hanya lewat pecahan");
   console.log(
-    `  ${hanya.length} jenis tangan, ` +
-      `${angka(persen(bobotTotal(hanya), n))}% dari tangan solvable`,
+    `  ${hanya.length} jenis kombinasi kartu, ` +
+      `${angka(persen(bobotTotal(hanya), n))}% dari kombinasi solvable`,
   );
   console.log(
     "  kartu dengan porsi tertinggi: " +
@@ -503,7 +561,7 @@ function cetakRingkasan(h, data, target) {
   const jumlahPakai = jumlah([...pemakaian.values()]);
   const kolom = (x) => angka(x).padStart(5);
   console.log(
-    "\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)",
+    "\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)",
   );
   for (const op of OPERATOR) {
     console.log(
@@ -515,7 +573,7 @@ function cetakRingkasan(h, data, target) {
   const tulisMap = (m) =>
     `{${[...m].map(([k, v]) => `${k}: '${angka(persen(v, n))}%'`).join(", ")}}`;
   console.log(
-    "\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)",
+    "\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)",
   );
   console.log(`  pasang kurung minimum: ${tulisMap(h.kompleksitas.kurungMin)}`);
   console.log(`  kedalaman minimum    : ${tulisMap(h.kompleksitas.dalamMin)}`);
@@ -537,7 +595,7 @@ function cetakRingkasan(h, data, target) {
         .join(", "),
   );
 
-  console.log("\n[7] Komputasi (per jenis tangan, tanpa bobot)");
+  console.log("\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)");
   for (const [nama, v] of h.komputasi) {
     console.log(
       `  ${nama.padEnd(15)} rata-rata ${angka(v.rata, 2)} ms, maks ${angka(v.maks, 2)} ms, ` +
@@ -741,9 +799,9 @@ function buatGrafik(h, data, folder, target) {
     di("1_kesulitan.svg"),
     [
       buatPanel(
-        "1. Jumlah solusi unik per tangan",
+        "1. Jumlah solusi unik per kombinasi kartu",
         "Jumlah solusi",
-        "% tangan",
+        "% kombinasi",
         distPenuh,
       ),
     ],
@@ -754,7 +812,7 @@ function buatGrafik(h, data, folder, target) {
     di("2_pecahan.svg"),
     [
       buatPanel(
-        "2. % tangan solvable yang hanya lewat pecahan, per kartu",
+        "2. % kombinasi solvable yang hanya lewat pecahan, per kartu",
         "Nilai kartu",
         "%",
         [...h.pecahan.rasio],
@@ -767,7 +825,7 @@ function buatGrafik(h, data, folder, target) {
     di("3_target.svg"),
     [
       {
-        ...buatPanel("3. % tangan solvable menurut target", "Target", "%", [
+        ...buatPanel("3. % kombinasi solvable menurut target", "Target", "%", [
           ...h.target,
         ]),
         garis: true,
@@ -789,7 +847,7 @@ function buatGrafik(h, data, folder, target) {
         OPERATOR.map((o) => [o, persen(pemakaian.get(o) || 0, jumlahPakai)]),
       ),
       buatPanel(
-        "4b. % tangan yang WAJIB memakainya",
+        "4b. % kombinasi yang WAJIB memakainya",
         "",
         "%",
         OPERATOR.map((o) => [o, persen(wajib.get(o) || 0, n)]),
@@ -804,13 +862,13 @@ function buatGrafik(h, data, folder, target) {
       buatPanel(
         "5a. Pasang kurung minimum",
         "Pasang kurung",
-        "% tangan solvable",
+        "% kombinasi solvable",
         kePersen(h.kompleksitas.kurungMin, n),
       ),
       buatPanel(
         "5b. Kedalaman pohon minimum",
         "Kedalaman",
-        "% tangan solvable",
+        "% kombinasi solvable",
         kePersen(h.kompleksitas.dalamMin, n),
       ),
     ],
@@ -842,7 +900,7 @@ function buatGrafik(h, data, folder, target) {
     di("7_komputasi.svg"),
     [
       buatPanel(
-        "7a. Waktu rata-rata per tangan",
+        "7a. Waktu rata-rata per kombinasi kartu",
         "",
         "ms",
         k.map(([nama, v]) => [nama, v.rata]),
@@ -864,12 +922,14 @@ const BANTUAN = `Analisis permainan 24
   --target N        target utama (default 24)
   --bobot MODE      dek | seragam (default dek)
   --folder NAMA     folder keluaran (default hasil/hasil_js)
+  --jobs N          jumlah worker thread (default 1)
   --tanpa-grafik    lewati pembuatan grafik`;
 
 function bacaArgumen(argv) {
   const a = {
     maks: "13",
     target: "24",
+    jobs: "1",
     bobot: "dek",
     folder: "hasil/hasil_js",
     grafik: true,
@@ -881,23 +941,24 @@ function bacaArgumen(argv) {
       a.grafik = false;
       continue;
     }
-    if (!["--maks", "--target", "--bobot", "--folder"].includes(opsi))
+    if (!["--maks", "--target", "--bobot", "--folder", "--jobs"].includes(opsi))
       throw new Error(`opsi tidak dikenal: ${opsi}`);
     if (++i >= argv.length) throw new Error(`${opsi} butuh nilai`);
     a[opsi.slice(2)] = argv[i];
   }
-  for (const k of ["maks", "target"]) {
+  for (const k of ["maks", "target", "jobs"]) {
     if (!/^-?\d+$/.test(a[k]))
       throw new Error(`nilai --${k} harus bilangan bulat: ${a[k]}`);
     a[k] = Number(a[k]);
   }
   if (a.maks < 1 || a.maks > 100) throw new Error("--maks harus 1..100");
+  if (a.jobs < 1) throw new Error("--jobs minimal 1");
   if (!["dek", "seragam"].includes(a.bobot))
     throw new Error("--bobot harus dek atau seragam");
   return a;
 }
 
-function main() {
+async function main() {
   const a = bacaArgumen(process.argv.slice(2));
   if (a === null) {
     console.log(BANTUAN);
@@ -905,7 +966,7 @@ function main() {
   }
   fs.mkdirSync(a.folder, { recursive: true });
   const daftar = semuaTangan(a.maks, a.bobot);
-  const data = kumpulkanData(daftar, a.target);
+  const data = await kumpulkanData(daftar, a.target, a.jobs);
   const hasil = jalankanAnalisis(data, daftar, a.maks);
 
   // Capture the summary so it can also be saved to a file.
@@ -923,9 +984,11 @@ function main() {
   console.log(`\nHasil disimpan di folder '${a.folder}'.`);
 }
 
-try {
-  main();
-} catch (e) {
-  console.error(`Galat: ${e.message}`);
-  process.exitCode = 1;
+if (isMainThread) {
+  main().catch((e) => {
+    console.error(`Galat: ${e.message}`);
+    process.exitCode = 1;
+  });
+} else {
+  jalankanPekerja(workerData);
 }

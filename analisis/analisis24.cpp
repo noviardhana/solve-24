@@ -15,15 +15,17 @@
 //
 // Charts are written directly as SVG; only the C++17 standard library is needed.
 //
-// Build:  g++ -std=c++17 -O2 -o analisis24 analisis/analisis24.cpp
+// Build:  g++ -std=c++17 -O2 -pthread -o analisis24 analisis/analisis24.cpp
 // Usage:  ./analisis24
 //         ./analisis24 --bobot seragam --maks 9 --folder hasil/hasil_seragam
 //         ./analisis24 --tanpa-grafik
+//         ./analisis24 --jobs 4
 //
 // Percentages in the output are weighted, except analysis 7 (solver cost),
 // which is computed per hand type without weights.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -39,6 +41,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using std::string;
@@ -209,7 +212,17 @@ void rek(const vector<PNode>& items, int target, std::map<string, PNode>& hasil,
             const char ops[6] = {'+', '*', '-', '-', '/', '/'};
             for (int m = 0; m < 6; ++m) {
                 bool balik = m == 3 || m == 5;
-                PNode n = gabung(ops[m], balik ? b : a, balik ? a : b);
+                const PNode &x = balik ? b : a, &y = balik ? a : b;
+                if (items.size() == 2) {
+                    // Last level: check the value first; build the node only on a hit.
+                    if (ops[m] == '/' && y->nilai.n == 0) continue;
+                    const Pecahan v = ops[m] == '+'   ? x->nilai + y->nilai
+                                      : ops[m] == '*' ? x->nilai * y->nilai
+                                      : ops[m] == '-' ? x->nilai - y->nilai
+                                                      : x->nilai / y->nilai;
+                    if (!v.sama(target)) { ++panggilan; continue; }
+                }
+                PNode n = gabung(ops[m], x, y);
                 if (!n) continue;
                 sisa.push_back(n);
                 rek(sisa, target, hasil, unik, panggilan);
@@ -332,17 +345,25 @@ vector<Jenis> semuaTangan(int maks, const string& bobot) {
     return daftar;
 }
 
-vector<Tangan> kumpulkanData(const vector<Jenis>& daftar, int target) {
-    vector<Tangan> data;
-    for (const Jenis& j : daftar) {
+// Solves every hand, using `jobs` threads. The order of `daftar` is kept.
+vector<Tangan> kumpulkanData(const vector<Jenis>& daftar, int target, int jobs = 1) {
+    vector<Tangan> data(daftar.size());
+    std::atomic<size_t> berikut{0};
+    auto kerja = [&] {
+      for (size_t i = berikut++; i < daftar.size(); i = berikut++) {
+        const Jenis& j = daftar[i];
         auto t0 = std::chrono::steady_clock::now();
         long long panggilan = 0;
         std::set<string> unik;
         vector<PNode> solusi = solve24(j.kartu, target, unik, panggilan);
         std::chrono::duration<double> lama = std::chrono::steady_clock::now() - t0;
-        data.push_back({j.kartu, j.bobot, std::move(solusi), std::move(unik), lama.count(),
-                        panggilan});
-    }
+        data[i] = {j.kartu, j.bobot, std::move(solusi), std::move(unik), lama.count(), panggilan};
+      }
+    };
+    vector<std::thread> pekerja;
+    for (int i = 1; i < jobs && i < (int)daftar.size(); ++i) pekerja.emplace_back(kerja);
+    kerja();  // the main thread works too
+    for (std::thread& t : pekerja) t.join();
     return data;
 }
 
@@ -500,20 +521,20 @@ void cetakRingkasan(const Hasil& h, const vector<Tangan>& data, int target) {
         jenisOk += t.solvable();
     }
     long long n = h.bobotSolvable;
-    std::cout << "Jenis tangan: " << data.size() << " | solvable untuk " << target << ": "
+    std::cout << "Jenis kombinasi kartu: " << data.size() << " | solvable untuk " << target << ": "
               << jenisOk << " jenis; berbobot " << angka(persen(n, total)) << "%\n";
 
     long long satu = h.dist.count(1) ? h.dist.at(1) : 0;
     double jumlah = 0;
     for (auto& p : h.dist) jumlah += (double)p.first * p.second;
-    std::cout << "\n[1] Kesulitan\n  tangan dengan tepat 1 solusi: " << h.jenisTersulit
-              << " jenis, " << angka(persen(satu, n)) << "% dari tangan solvable\n"
-              << "  rata-rata solusi per tangan solvable: " << angka(n ? jumlah / n : 0)
+    std::cout << "\n[1] Kesulitan\n  kombinasi kartu dengan tepat 1 solusi: " << h.jenisTersulit
+              << " jenis, " << angka(persen(satu, n)) << "% dari kombinasi solvable\n"
+              << "  rata-rata solusi per kombinasi solvable: " << angka(n ? jumlah / n : 0)
               << "; maksimum: " << h.dist.rbegin()->first << "\n";
 
     long long bobotPecahan = bobotJika(data, [](const Tangan& t) { return t.hanyaPecahan(); });
-    std::cout << "\n[2] Hanya lewat pecahan\n  " << h.jenisPecahan << " jenis tangan, "
-              << angka(persen(bobotPecahan, n)) << "% dari tangan solvable\n"
+    std::cout << "\n[2] Hanya lewat pecahan\n  " << h.jenisPecahan << " jenis kombinasi kartu, "
+              << angka(persen(bobotPecahan, n)) << "% dari kombinasi solvable\n"
               << "  kartu dengan porsi tertinggi: ";
     vector<int> tinggi = urutMenurun(h.rasioPecahan);
     for (size_t i = 0; i < tinggi.size() && i < 3; ++i)
@@ -543,7 +564,7 @@ void cetakRingkasan(const Hasil& h, const vector<Tangan>& data, int target) {
     };
     long long jumlahPakai = 0;
     for (auto& p : h.pemakaian) jumlahPakai += p.second;
-    std::cout << "\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)\n";
+    std::cout << "\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)\n";
     for (char op : OPERATOR)
         cetakf("  %c: %5.1f%% | %5.1f%% | %5.1f%%\n", op,
                     persen(ambil(h.pemakaian, op), jumlahPakai),
@@ -559,7 +580,7 @@ void cetakRingkasan(const Hasil& h, const vector<Tangan>& data, int target) {
         }
         std::cout << "}\n";
     };
-    std::cout << "\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)\n"
+    std::cout << "\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)\n"
               << "  pasang kurung minimum: ";
     cetakMap(h.kurungMin);
     std::cout << "  kedalaman minimum    : ";
@@ -574,7 +595,7 @@ void cetakRingkasan(const Hasil& h, const vector<Tangan>& data, int target) {
         std::cout << (i ? ", " : "") << h.perPola[i].nama << ": " << angka(h.perPola[i].solvable)
                   << "% solvable (muncul " << angka(h.perPola[i].muncul, 2) << "%)";
 
-    std::cout << "\n\n[7] Komputasi (per jenis tangan, tanpa bobot)\n" << std::flush;
+    std::cout << "\n\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)\n" << std::flush;
     for (auto& k : h.komputasi)
         cetakf("  %-15s rata-rata %.2f ms, maks %.2f ms, panggilan rata-rata %.0f\n",
                     k.first.c_str(), k.second.rata, k.second.maks, k.second.panggilan);
@@ -748,14 +769,14 @@ void buatGrafik(const Hasil& h, const vector<Tangan>& data, const std::filesyste
     std::map<int, long long> distPenuh = h.dist;
     for (int i = h.dist.begin()->first; i <= h.dist.rbegin()->first; ++i) distPenuh.emplace(i, 0);
     simpanSvg(folder / "1_kesulitan.svg",
-              {buatPanel("1. Jumlah solusi unik per tangan", "Jumlah solusi", "% tangan",
+              {buatPanel("1. Jumlah solusi unik per kombinasi kartu", "Jumlah solusi", "% kombinasi",
                          distPenuh, total)}, 800);
 
     simpanSvg(folder / "2_pecahan.svg",
-              {buatPanel("2. % tangan solvable yang hanya lewat pecahan, per kartu",
+              {buatPanel("2. % kombinasi solvable yang hanya lewat pecahan, per kartu",
                          "Nilai kartu", "%", h.rasioPecahan)}, 800);
 
-    Panel tg = buatPanel("3. % tangan solvable menurut target", "Target", "%", h.target);
+    Panel tg = buatPanel("3. % kombinasi solvable menurut target", "Target", "%", h.target);
     tg.garis = true;
     tg.sorot = (target >= 1 && target <= 100) ? target - 1 : -1;  // highlight the main target
     tg.namaSorot = std::to_string(target);
@@ -765,7 +786,7 @@ void buatGrafik(const Hasil& h, const vector<Tangan>& data, const std::filesyste
     for (auto& p : h.pemakaian) jumlahPakai += p.second;
     Panel a, b;
     a.judul = "4a. Porsi pemakaian operator";
-    b.judul = "4b. % tangan yang WAJIB memakainya";
+    b.judul = "4b. % kombinasi yang WAJIB memakainya";
     a.labelY = b.labelY = "%";
     for (char op : OPERATOR) {
         a.label.push_back(string(1, op));
@@ -776,9 +797,9 @@ void buatGrafik(const Hasil& h, const vector<Tangan>& data, const std::filesyste
     simpanSvg(folder / "4_operator.svg", {a, b}, 900);
 
     simpanSvg(folder / "5_kompleksitas.svg",
-              {buatPanel("5a. Pasang kurung minimum", "Pasang kurung", "% tangan solvable",
+              {buatPanel("5a. Pasang kurung minimum", "Pasang kurung", "% kombinasi solvable",
                          h.kurungMin, n),
-               buatPanel("5b. Kedalaman pohon minimum", "Kedalaman", "% tangan solvable",
+               buatPanel("5b. Kedalaman pohon minimum", "Kedalaman", "% kombinasi solvable",
                          h.dalamMin, n)}, 900);
 
     Panel j, q;
@@ -796,7 +817,7 @@ void buatGrafik(const Hasil& h, const vector<Tangan>& data, const std::filesyste
     simpanSvg(folder / "6_jangkauan.svg", {j, q}, 1000);
 
     Panel w, c;
-    w.judul = "7a. Waktu rata-rata per tangan";
+    w.judul = "7a. Waktu rata-rata per kombinasi kartu";
     w.labelY = "ms";
     c.judul = "7b. Panggilan rekursi rata-rata";
     c.labelY = "Panggilan";
@@ -816,6 +837,7 @@ const char* BANTUAN =
     "  --target N        target utama (default 24)\n"
     "  --bobot MODE      dek | seragam (default dek)\n"
     "  --folder NAMA     folder keluaran (default hasil/hasil_cpp)\n"
+    "  --jobs N          jumlah thread (default 1)\n"
     "  --tanpa-grafik    lewati pembuatan grafik\n";
 
 int bacaInt(const string& opsi, const string& s) {
@@ -830,29 +852,33 @@ int bacaInt(const string& opsi, const string& s) {
 
 int main(int argc, char** argv) {
     try {
-        int maks = 13, target = 24;
+        int maks = 13, target = 24, jobs = 1;
         string bobot = "dek", folder = "hasil/hasil_cpp";
         bool grafik = true;
         for (int i = 1; i < argc; ++i) {
             string opsi = argv[i];
             if (opsi == "-h" || opsi == "--help") { std::cout << BANTUAN; return 0; }
             if (opsi == "--tanpa-grafik") { grafik = false; continue; }
-            if (opsi != "--maks" && opsi != "--target" && opsi != "--bobot" && opsi != "--folder")
+            if (opsi != "--maks" && opsi != "--target" && opsi != "--bobot" && opsi != "--folder" &&
+                opsi != "--jobs")
                 throw std::runtime_error("opsi tidak dikenal: " + opsi);
             if (++i >= argc) throw std::runtime_error(opsi + " butuh nilai");
             string v = argv[i];
             if (opsi == "--maks") maks = bacaInt(opsi, v);
             else if (opsi == "--target") target = bacaInt(opsi, v);
             else if (opsi == "--bobot") bobot = v;
+            else if (opsi == "--jobs") jobs = bacaInt(opsi, v);
             else folder = v;
         }
         if (maks < 1 || maks > 100) throw std::runtime_error("--maks harus 1..100");
         if (bobot != "dek" && bobot != "seragam")
             throw std::runtime_error("--bobot harus dek atau seragam");
 
+        if (jobs < 1) throw std::runtime_error("--jobs minimal 1");
+
         std::filesystem::create_directories(folder);
         vector<Jenis> daftar = semuaTangan(maks, bobot);
-        vector<Tangan> data = kumpulkanData(daftar, target);
+        vector<Tangan> data = kumpulkanData(daftar, target, jobs);
         Hasil hasil = jalankanAnalisis(data, daftar, maks);
 
         // Capture the summary so it can also be saved to a file.

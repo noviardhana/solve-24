@@ -18,7 +18,7 @@
 <text x="373.7" y="364.0" text-anchor="middle">2</text>
 <line x1="62.0" y1="348.0" x2="436.0" y2="348.0" stroke="#555555"/>
 <text x="249.0" y="388.0" text-anchor="middle">Pasang kurung</text>
-<text x="16.0" y="194.0" text-anchor="middle" transform="rotate(-90 16.0 194.0)">% tangan solvable</text>
+<text x="16.0" y="194.0" text-anchor="middle" transform="rotate(-90 16.0 194.0)">% kombinasi solvable</text>
 <text x="699.0" y="22.0" text-anchor="middle" font-size="13" font-weight="bold">5b. Kedalaman pohon minimum</text>
 <line x1="512.0" y1="348.0" x2="886.0" y2="348.0" stroke="#e4e4e0"/>
 <text x="506.0" y="352.0" text-anchor="end">0</text>
@@ -38,5 +38,5 @@
 <text x="823.7" y="364.0" text-anchor="middle">3</text>
 <line x1="512.0" y1="348.0" x2="886.0" y2="348.0" stroke="#555555"/>
 <text x="699.0" y="388.0" text-anchor="middle">Kedalaman</text>
-<text x="466.0" y="194.0" text-anchor="middle" transform="rotate(-90 466.0 194.0)">% tangan solvable</text>
+<text x="466.0" y="194.0" text-anchor="middle" transform="rotate(-90 466.0 194.0)">% kombinasi solvable</text>
 </svg>

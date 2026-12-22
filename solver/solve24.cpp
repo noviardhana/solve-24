@@ -463,6 +463,19 @@ struct Pencari {
     unordered_set<string> dilihat;
     bool cukup = false;
 
+    // Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
+    bool layak(const string& op, const N& x, const N& y) const {
+        if (op == "gabung") return true;
+        auto v = hitung_biner(op, x->nilai, y->nilai);
+        if (!v) return false;
+        if (*v == target) return true;
+        for (const string& u : unary) {
+            auto w = hitung_unary(u, *v);
+            if (w && *w == target) return true;
+        }
+        return false;
+    }
+
     void rek(const vector<N>& items) {
         if (items.size() == 1) {
             if (items[0]->nilai == target && dilihat.insert(items[0]->teks).second) {
@@ -481,6 +494,7 @@ struct Pencari {
                     vector<pair<N, N>> urutan = {{a, b}};
                     if (!berisi(KOMUTATIF_ASOSIATIF, op)) urutan.push_back({b, a});
                     for (auto& [x, y] : urutan) {
+                        if (sisa.empty() && !layak(op, x, y)) continue;
                         N n = gabung(op, x, y);
                         if (!n) continue;
                         for (const N& v : varian(n, unary)) {

@@ -21,6 +21,7 @@
 // Usage:  ./analisis24_swift
 //         ./analisis24_swift --bobot seragam --maks 9 --folder hasil/hasil_seragam
 //         ./analisis24_swift --tanpa-grafik
+//         ./analisis24_swift --jobs 4
 //
 // Percentages in the output are weighted, except analysis 7 (solver cost),
 // which is computed per hand type without weights.
@@ -202,7 +203,23 @@ func rek(_ items: [Node], _ target: Int, _ hasil: inout [String: Node], _ unik: 
             for k in 0..<items.count where k != i && k != j { sisa.append(items[k]) }
             for m in 0..<6 {
                 let balik = (m == 3 || m == 5)
-                guard let n = gabung(ops[m], balik ? b : a, balik ? a : b) else { continue }
+                let x = balik ? b : a, y = balik ? a : b
+                if items.count == 2 {
+                    // Last level: check the value first; build the node only on a hit.
+                    if ops[m] == "/" && y.nilai.n == 0 { continue }
+                    let v: Pecahan
+                    switch ops[m] {
+                    case "+": v = x.nilai + y.nilai
+                    case "*": v = x.nilai * y.nilai
+                    case "-": v = x.nilai - y.nilai
+                    default: v = x.nilai / y.nilai
+                    }
+                    if !v.sama(target) {
+                        panggilan += 1
+                        continue
+                    }
+                }
+                guard let n = gabung(ops[m], x, y) else { continue }
                 sisa.append(n)
                 rek(sisa, target, &hasil, &unik, &panggilan)
                 sisa.removeLast()
@@ -314,15 +331,33 @@ func semuaTangan(_ maks: Int, _ bobot: String) -> [Jenis] {
     return daftar
 }
 
-func kumpulkanData(_ daftar: [Jenis], _ target: Int) -> [Tangan] {
-    var data: [Tangan] = []
-    for j in daftar {
-        let t0 = DispatchTime.now().uptimeNanoseconds
-        let (solusi, unik, panggilan) = solve24(j.kartu, target)
-        let lama = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9
-        data.append(Tangan(kartu: j.kartu, bobot: j.bobot, solusi: solusi, unik: unik, waktu: lama, panggilan: panggilan))
+func selesaikan(_ j: Jenis, _ target: Int) -> Tangan {
+    let t0 = DispatchTime.now().uptimeNanoseconds
+    let (solusi, unik, panggilan) = solve24(j.kartu, target)
+    let lama = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9
+    return Tangan(kartu: j.kartu, bobot: j.bobot, solusi: solusi, unik: unik, waktu: lama, panggilan: panggilan)
+}
+
+/// Solves every hand, using `jobs` parallel workers. The order of `daftar` is kept.
+func kumpulkanData(_ daftar: [Jenis], _ target: Int, _ jobs: Int = 1) -> [Tangan] {
+    if jobs <= 1 { return daftar.map { selesaikan($0, target) } }
+    var hasil = [Tangan?](repeating: nil, count: daftar.count)
+    var berikut = 0
+    let kunci = NSLock()
+    DispatchQueue.concurrentPerform(iterations: min(jobs, daftar.count)) { _ in
+        while true {
+            kunci.lock()
+            let i = berikut
+            berikut += 1
+            kunci.unlock()
+            if i >= daftar.count { return }
+            let t = selesaikan(daftar[i], target)
+            kunci.lock()
+            hasil[i] = t
+            kunci.unlock()
+        }
     }
-    return data
+    return hasil.map { $0! }
 }
 
 func persen(_ bagian: Double, _ total: Double) -> Double { total != 0 ? 100.0 * bagian / total : 0.0 }
@@ -484,21 +519,21 @@ func cetakRingkasan(_ h: Hasil, _ data: [Tangan], _ target: Int) -> String {
     let total = bobotJika(data) { _ in true }
     let jenisOk = data.filter { $0.solvable }.count
     let n = h.bobotSolvable
-    tulis("Jenis tangan: \(data.count) | solvable untuk \(target): \(jenisOk) jenis; "
+    tulis("Jenis kombinasi kartu: \(data.count) | solvable untuk \(target): \(jenisOk) jenis; "
         + "berbobot \(angka(pct(n, total)))%")
 
     let satu = h.dist[1] ?? 0
     var jumlah = 0.0
     for (k, v) in h.dist { jumlah += Double(k) * Double(v) }
     tulis("\n[1] Kesulitan")
-    tulis("  tangan dengan tepat 1 solusi: \(h.jenisTersulit) jenis, "
-        + "\(angka(pct(satu, n)))% dari tangan solvable")
-    tulis("  rata-rata solusi per tangan solvable: \(angka(n > 0 ? jumlah / Double(n) : 0.0)); "
+    tulis("  kombinasi kartu dengan tepat 1 solusi: \(h.jenisTersulit) jenis, "
+        + "\(angka(pct(satu, n)))% dari kombinasi solvable")
+    tulis("  rata-rata solusi per kombinasi solvable: \(angka(n > 0 ? jumlah / Double(n) : 0.0)); "
         + "maksimum: \(h.dist.keys.max() ?? 0)")
 
     let bobotPecahan = bobotJika(data) { $0.hanyaPecahan }
     tulis("\n[2] Hanya lewat pecahan")
-    tulis("  \(h.jenisPecahan) jenis tangan, \(angka(pct(bobotPecahan, n)))% dari tangan solvable")
+    tulis("  \(h.jenisPecahan) jenis kombinasi kartu, \(angka(pct(bobotPecahan, n)))% dari kombinasi solvable")
     let tinggi = urutMenurun(h.rasioPecahan).prefix(3)
     tulis("  kartu dengan porsi tertinggi: "
         + tinggi.map { "\($0) (\(angka(h.rasioPecahan[$0]!))%)" }.joined(separator: ", "))
@@ -516,7 +551,7 @@ func cetakRingkasan(_ h: Hasil, _ data: [Tangan], _ target: Int) -> String {
     tulis("  terendah : " + tulisTarget(urut.suffix(5)))
 
     let jumlahPakai = h.pemakaian.reduce(0, +)
-    tulis("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari tangan solvable)")
+    tulis("\n[4] Operator (porsi pemakaian | bisa tanpa | wajib, dari kombinasi solvable)")
     for (i, op) in OPERATOR.enumerated() {
         tulis("  \(op): \(padKiri(angka(pct(h.pemakaian[i], jumlahPakai)), 5))% | "
             + "\(padKiri(angka(pct(h.bisaTanpa[i], n)), 5))% | "
@@ -526,7 +561,7 @@ func cetakRingkasan(_ h: Hasil, _ data: [Tangan], _ target: Int) -> String {
     let tulisMap = { (m: [Int: Int]) -> String in
         "{" + m.keys.sorted().map { "\($0): '\(angka(pct(m[$0]!, n)))%'" }.joined(separator: ", ") + "}"
     }
-    tulis("\n[5] Kompleksitas (solusi paling sederhana, % tangan solvable)")
+    tulis("\n[5] Kompleksitas (solusi paling sederhana, % kombinasi solvable)")
     tulis("  pasang kurung minimum: \(tulisMap(h.kurungMin))")
     tulis("  kedalaman minimum    : \(tulisMap(h.dalamMin))")
 
@@ -538,7 +573,7 @@ func cetakRingkasan(_ h: Hasil, _ data: [Tangan], _ target: Int) -> String {
             "\($0.nama): \(angka($0.solvable))% solvable (muncul \(angka($0.muncul, 2))%)"
         }.joined(separator: ", "))
 
-    tulis("\n[7] Komputasi (per jenis tangan, tanpa bobot)")
+    tulis("\n[7] Komputasi (per jenis kombinasi kartu, tanpa bobot)")
     for (nama, v) in h.komputasi {
         tulis("  \(padKanan(nama, 15)) rata-rata \(angka(v.rata, 2)) ms, maks \(angka(v.maks, 2)) ms, "
             + "panggilan rata-rata \(angka(v.panggilan, 0))")
@@ -714,14 +749,14 @@ func buatGrafik(_ h: Hasil, _ data: [Tangan], _ folder: String, _ target: Int) t
     let akhir = h.dist.keys.max() ?? 0
     let distPenuh = (awal...akhir).map { (String($0), pct(h.dist[$0] ?? 0, total)) }
     try simpanSvg(di("1_kesulitan.svg"),
-                  [buatPanel("1. Jumlah solusi unik per tangan", "Jumlah solusi", "% tangan", distPenuh)], 800)
+                  [buatPanel("1. Jumlah solusi unik per kombinasi kartu", "Jumlah solusi", "% kombinasi", distPenuh)], 800)
 
     let pecahan = h.rasioPecahan.keys.sorted().map { (String($0), h.rasioPecahan[$0]!) }
     try simpanSvg(di("2_pecahan.svg"),
-                  [buatPanel("2. % tangan solvable yang hanya lewat pecahan, per kartu",
+                  [buatPanel("2. % kombinasi solvable yang hanya lewat pecahan, per kartu",
                              "Nilai kartu", "%", pecahan)], 800)
 
-    var tg = buatPanel("3. % tangan solvable menurut target", "Target", "%",
+    var tg = buatPanel("3. % kombinasi solvable menurut target", "Target", "%",
                        h.target.keys.sorted().map { (String($0), h.target[$0]!) })
     tg.garis = true
     tg.sorot = (target >= 1 && target <= 100) ? target - 1 : -1  // highlight the main target
@@ -733,13 +768,13 @@ func buatGrafik(_ h: Hasil, _ data: [Tangan], _ folder: String, _ target: Int) t
     let bIsi = OPERATOR.enumerated().map { (String($1), pct(h.wajib[$0], n)) }
     try simpanSvg(di("4_operator.svg"),
                   [buatPanel("4a. Porsi pemakaian operator", "", "%", aIsi),
-                   buatPanel("4b. % tangan yang WAJIB memakainya", "", "%", bIsi)], 900)
+                   buatPanel("4b. % kombinasi yang WAJIB memakainya", "", "%", bIsi)], 900)
 
     let kurungIsi = h.kurungMin.keys.sorted().map { (String($0), pct(h.kurungMin[$0]!, n)) }
     let dalamIsi = h.dalamMin.keys.sorted().map { (String($0), pct(h.dalamMin[$0]!, n)) }
     try simpanSvg(di("5_kompleksitas.svg"),
-                  [buatPanel("5a. Pasang kurung minimum", "Pasang kurung", "% tangan solvable", kurungIsi),
-                   buatPanel("5b. Kedalaman pohon minimum", "Kedalaman", "% tangan solvable", dalamIsi)], 900)
+                  [buatPanel("5a. Pasang kurung minimum", "Pasang kurung", "% kombinasi solvable", kurungIsi),
+                   buatPanel("5b. Kedalaman pohon minimum", "Kedalaman", "% kombinasi solvable", dalamIsi)], 900)
 
     let jIsi = h.perJangkauan.map { ("1-\($0.0)", $0.1) }
     let qIsi = h.perPola.map { ($0.nama, $0.solvable) }
@@ -751,7 +786,7 @@ func buatGrafik(_ h: Hasil, _ data: [Tangan], _ folder: String, _ target: Int) t
     let wIsi = k.map { ($0.0, $0.1.rata) }
     let cIsi = k.map { ($0.0, $0.1.panggilan) }
     try simpanSvg(di("7_komputasi.svg"),
-                  [buatPanel("7a. Waktu rata-rata per tangan", "", "ms", wIsi),
+                  [buatPanel("7a. Waktu rata-rata per kombinasi kartu", "", "ms", wIsi),
                    buatPanel("7b. Panggilan rekursi rata-rata", "", "Panggilan", cIsi)], 800)
 }
 
@@ -762,6 +797,7 @@ Analisis permainan 24
   --target N        target utama (default 24)
   --bobot MODE      dek | seragam (default dek)
   --folder NAMA     folder keluaran (default hasil/hasil_swift)
+  --jobs N          jumlah pekerja paralel (default 1)
   --tanpa-grafik    lewati pembuatan grafik
 
 """
@@ -777,7 +813,7 @@ func bacaInt(_ opsi: String, _ s: String) throws -> Int {
 
 func jalankan() throws {
     let args = Array(CommandLine.arguments.dropFirst())
-    var maks = 13, target = 24
+    var maks = 13, target = 24, jobs = 1
     var bobot = "dek", folder = "hasil/hasil_swift"
     var grafik = true
     var i = 0
@@ -789,7 +825,7 @@ func jalankan() throws {
             return
         case "--tanpa-grafik":
             grafik = false
-        case "--maks", "--target", "--bobot", "--folder":
+        case "--maks", "--target", "--bobot", "--folder", "--jobs":
             i += 1
             guard i < args.count else { throw Galat(pesan: "\(opsi) butuh nilai") }
             let v = args[i]
@@ -797,6 +833,7 @@ func jalankan() throws {
             case "--maks": maks = try bacaInt(opsi, v)
             case "--target": target = try bacaInt(opsi, v)
             case "--bobot": bobot = v
+            case "--jobs": jobs = try bacaInt(opsi, v)
             default: folder = v
             }
         default:
@@ -807,9 +844,11 @@ func jalankan() throws {
     if maks < 1 || maks > 100 { throw Galat(pesan: "--maks harus 1..100") }
     if bobot != "dek" && bobot != "seragam" { throw Galat(pesan: "--bobot harus dek atau seragam") }
 
+    if jobs < 1 { throw Galat(pesan: "--jobs minimal 1") }
+
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let daftar = semuaTangan(maks, bobot)
-    let data = kumpulkanData(daftar, target)
+    let data = kumpulkanData(daftar, target, jobs)
     let hasil = jalankanAnalisis(data, daftar, maks)
 
     let ringkasan = "Pembobotan: \(bobot) | kartu 1-\(maks)\n" + cetakRingkasan(hasil, data, target)
