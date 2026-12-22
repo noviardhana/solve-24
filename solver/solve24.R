@@ -25,6 +25,9 @@
 #   Rscript solve24.R A Q K 8 --tampil 50 --maks-solusi 0
 # Opsi: --target N, --operator ..., --tampil N, --maks-solusi N
 
+# Urutan teks memakai locale C, sama dengan order(method = "radix").
+invisible(Sys.setlocale("LC_COLLATE", "C"))
+
 BINER <- c("tambah", "kurang", "kali", "bagi", "pangkat", "modulo",
            "fpb", "kpk", "xor", "dan", "atau", "gabung")
 UNARY <- c("faktorial", "akar", "floor", "ceil")
@@ -140,7 +143,13 @@ kurung <- function(n) {
 }
 
 #' Urutkan list node menurut teksnya.
-urut_node <- function(x) x[order(vapply(x, `[[`, "", "teks"), method = "radix")]
+urut_node <- function(x) {
+  if (length(x) == 2) {
+    if (x[[1]]$teks > x[[2]]$teks) return(x[2:1])
+    return(x)
+  }
+  x[order(vapply(x, `[[`, "", "teks"), method = "radix")]
+}
 
 #' Gabungkan dua node dengan operator biner.
 #'
@@ -249,8 +258,18 @@ faktor <- function(b, pangkat) {
 
 kunci_unik <- function(b) paste0(if (b$neg) "-" else "", b$kunci)
 
-# Bentuk kanonik dari node ekspresi.
+# Bentuk kanonik dari node ekspresi, disimpan menurut teksnya.
+CACHE_BENTUK <- new.env()
 bentuk <- function(n) {
+  h <- CACHE_BENTUK[[n$teks]]
+  if (is.null(h)) {
+    h <- bentuk_baru(n)
+    assign(n$teks, h, envir = CACHE_BENTUK)
+  }
+  h
+}
+
+bentuk_baru <- function(n) {
   daun <- function(kunci) list(jenis = "a", p = n$v[1], q = n$v[2], kunci = kunci, bagian = list(), neg = FALSE)
   if (n$op %in% c("tambah", "kurang")) {
     bagian <- list()
@@ -308,17 +327,23 @@ solve24 <- function(kartu, target = 24, operator = SEMUA, maks_solusi = 0) {
   dilihat <- new.env()
   jumlah <- 0
 
+  # Saringan penggabungan terakhir: nilai bulat yang bisa menjadi target lewat unary.
+  asal <- numeric(0)
+  if ("faktorial" %in% unary) asal <- which(cumprod(seq_len(MAKS_FAKTORIAL)) == target)
+  asal <- asal[asal >= 3]
+  if ("akar" %in% unary && target > 1) asal <- c(asal, target^2)
+  ada_floor <- "floor" %in% unary
+  ada_ceil <- "ceil" %in% unary
+
   # Penggabungan terakhir: apakah `x op y` (atau varian unary-nya) bisa bernilai target?
   layak <- function(op, x, y) {
     if (op == "gabung") return(TRUE)
     v <- hitung_biner(op, x$v, y$v)
     if (is.null(v)) return(FALSE)
-    if (v[1] == target * v[2]) return(TRUE)
-    for (u in unary) {
-      w <- hitung_unary(u, v)
-      if (!is.null(w) && w[1] == target * w[2]) return(TRUE)
-    }
-    FALSE
+    p <- v[1]
+    q <- v[2]
+    if (q == 1) return(p == target || any(p == asal))
+    (ada_floor && p %/% q == target) || (ada_ceil && p %/% q + 1 == target)
   }
 
   rek <- function(items) {

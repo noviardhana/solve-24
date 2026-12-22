@@ -11,7 +11,7 @@
 ![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white)
 ![R](https://img.shields.io/badge/R-276DC3?logo=r&logoColor=white)
 
-[Quick Start](#-quick-start) · [Solver](#-solver) · [Analysis](#-analysis) · [Dashboard](#-dashboard) · [Results](#-results) · [Performance](#-performance) · [How It Works](#-how-it-works) · [Changes](#-changes)
+[Quick Start](#-quick-start) · [Solver](#-solver) · [Analysis](#-analysis) · [Dashboard](#-dashboard) · [Results](#-results) · [Performance](#-performance) · [How It Works](#-how-it-works) · [Changes](#-changes) · [Limitations](#%EF%B8%8F-limitations)
 
 </div>
 
@@ -153,18 +153,16 @@ Target 24, cards 1–13, deck weighting: **1,362 of 1,820** hands are solvable (
 
 ### Solver
 
-`4 3 2 1`, all operators, no limit, measured with [enum operators](#enum-operators-c-rust-swift) in C++, Rust, and Swift. Wall-clock time of 10 round-robin runs on Windows, including process startup, after one warm-up round.
+`4 3 2 1`, all operators, no limit, measured with [enum operators](#enum-operators-c-rust-swift) in C++, Rust, and Swift and the [faster Python and R solvers](#faster-python-and-r-solvers). Wall-clock time of 10 round-robin runs on Windows, including process startup, after one warm-up round.
 
 | Rank | Language | Median (s) | Min–max (s) | Relative time | Relative speed |
 |---:|---|---:|---:|---:|---:|
-| 1 | Rust | 0.39 | 0.35–0.57 | 1.00× | 100.0% |
-| 2 | C++ | 0.40 | 0.39–0.64 | 1.03× | 97.5% |
-| 3 | Swift | 0.73 | 0.66–1.01 | 1.87× | 53.4% |
-| 4 | JavaScript | 1.06 | 0.93–2.06 | 2.72× | 36.8% |
-| 5 | Python | 6.48 | 5.87–8.08 | 16.62× | 6.0% |
-| 6 | R | 27.41 | 24.91–31.34 | 70.28× | 1.4% |
-
-Rust and C++ differ by only 0.01 s, so their order is not settled.
+| 1 | Rust | 0.35 | 0.34–0.37 | 1.00× | 100.0% |
+| 2 | C++ | 0.39 | 0.39–0.42 | 1.11× | 89.7% |
+| 3 | Swift | 0.62 | 0.60–0.64 | 1.77× | 56.5% |
+| 4 | JavaScript | 0.87 | 0.84–0.92 | 2.49× | 40.2% |
+| 5 | Python | 1.55 | 1.51–1.61 | 4.43× | 22.6% |
+| 6 | R | 15.77 | 15.63–16.59 | 45.06× | 2.2% |
 
 ### Analysis
 
@@ -299,80 +297,54 @@ Set-Content solver-basic/solve24_basic_R.bat '@Rscript "%~dp0solve24_basic.R"', 
 
 ## 📝 Changes
 
-Newest first.
+Newest first. All timings are from Windows, in seconds.
+
+### Faster Python and R solvers
+
+- **Python:** `Fraction` replaced by integer pairs, a prefilter for unary operators on the last combination, and cached canonical forms.
+- **R:** the same prefilter and cache, plus a shortcut for sorting two nodes.
+
+| Language | Before | After | Change |
+|---|---:|---:|---:|
+| Python | 6.48 | 1.55 | -76.1% |
+| R | 27.41 | 15.77 | -42.5% |
+
+Median of 10 runs in separate sessions. The four unchanged solvers measured 3–18% faster in the newer session, so part of the gain comes from the session.
 
 ### Enum operators (C++, Rust, Swift)
 
-The `solve24` solvers now store operators as an `enum` instead of a string. The command line is unchanged.
+Operators are stored as an `enum` instead of a string. The command line is unchanged.
 
-Median of 10 runs on a 1-core Linux machine, same hand as below, in seconds:
-
-| Language | String | Enum |
-|---|---:|---:|
-| C++ | 0.29 | 0.22 |
-| Rust | 0.20 | 0.19 |
-
-- C++ and Rust print the same output as before on seven test cases.
-- Swift ran in the Windows benchmark, but its output has not been compared with the old code.
-- An integer-operator experiment in JavaScript showed no gain (0.97 s vs 0.98 s), so JavaScript is unchanged.
-
-#### Windows benchmark, before and after
-
-Median of 10 round-robin runs, in seconds. The sessions were run separately.
-
-| Language | Before enum | After enum | Change |
+| Language | Before | After | Change |
 |---|---:|---:|---:|
-| Rust | 0.40 | 0.39 | -2.5% |
 | C++ | 0.54 | 0.40 | -25.9% |
+| Rust | 0.40 | 0.39 | -2.5% |
 | Swift | 0.53 | 0.73 | +37.7% |
-| JavaScript | 0.88 | 1.06 | +20.5% |
-| Python | 5.74 | 6.48 | +12.9% |
-| R | 24.37 | 27.41 | +12.5% |
 
-JavaScript, Python, and R did not change, yet were 12–21% slower, so the two sessions are not directly comparable. The cause of Swift's larger slowdown has not been investigated.
-
-### Benchmarks
-
-- `bench_solver.py` now runs in round-robin order, rotating the starting language, and can be started from any folder.
-- `bench_analisis.py` is new: it benchmarks the six analyses and prints the Markdown tables used in this file and in [ANALYSIS.md](ANALYSIS.md).
+- Median of 10 runs in separate sessions. JavaScript, Python, and R did not change, yet were 12–21% slower in the newer session, so the two are not directly comparable.
+- The cause of Swift's larger slowdown has not been investigated.
 
 ### Faster solver
 
 Applied to all six `solve24` solvers. **Last-level check:** when two values remain, the result (and its unary variants) is computed first. The expression is built only if it can equal the target. Concatenation is not pre-checked.
 
-Median of 3 runs on a 1-core Linux machine, `4 3 2 1 --operator semua --maks-solusi 0`, in seconds:
+| Language | Before | After | Change |
+|---|---:|---:|---:|
+| Rust | 1.10 | 0.40 | -63.6% |
+| Swift | 1.79 | 0.53 | -70.4% |
+| C++ | 1.19 | 0.54 | -54.6% |
+| JavaScript | 1.64 | 0.88 | -46.3% |
+| Python | 10.56 | 5.74 | -45.6% |
+| R | 62.99 | 24.37 | -61.3% |
 
-| Language | Before | After |
-|---|---:|---:|
-| C++ | 0.59 | 0.28 |
-| Rust | 0.43 | 0.20 |
-| JavaScript | 1.40 | 0.95 |
-| Python | 5.27 | 3.46 |
-| R | 42.41 | 21.14 |
-
-- Printed output matches the old code in C++, Rust, JavaScript, Python and R (the benchmark hand plus five other test cases).
-- Swift received the same change. It ran in the Windows benchmark, but its output has not been compared with the old code.
-- Recompile C++, Rust and Swift before use.
-
-#### Windows benchmark, before and after
-
-**Spread** is (max − min) / median of the new session (lower is more consistent). The earlier session used the old solver and ran each language back to back, so **Change** reflects both the code and the method.
-
-| Language | Spread | Earlier median (s) | New median (s) | Change |
-|---|---:|---:|---:|---:|
-| Rust | 35.0% | 1.10 | 0.40 | -63.6% |
-| Swift | 49.1% | 1.79 | 0.53 | -70.4% |
-| C++ | 33.3% | 1.19 | 0.54 | -54.6% |
-| JavaScript | 54.5% | 1.64 | 0.88 | -46.3% |
-| Python | 45.1% | 10.56 | 5.74 | -45.6% |
-| R | 40.9% | 62.99 | 24.37 | -61.3% |
+The earlier session ran each language back to back instead of round-robin, so **Change** reflects both the code and the method.
 
 ### Faster analysis
 
 Applied to all six `analisis24` programs:
 
-1. **Last-level check.** When two values remain, the result is computed first. The expression text and canonical form are built only if it equals the target. Call counts are unchanged.
-2. **`--jobs N`.** Hands are solved in parallel and kept in their original order. The target analysis (chart 3) still runs sequentially.
+- **Last-level check.** The expression text and canonical form are built only if the result equals the target. Call counts are unchanged.
+- **`--jobs N`.** Hands are solved in parallel and kept in their original order. The target analysis (chart 3) still runs sequentially.
 
 | Language | Parallelism used |
 |---|---|
@@ -383,22 +355,66 @@ Applied to all six `analisis24` programs:
 | Swift | `DispatchQueue.concurrentPerform` |
 | R | `parallel` package (PSOCK cluster) |
 
-Total run time without charts on a 2-core Linux machine, in seconds:
+With `--jobs 4` and cards 1–13, all six programs printed identical results for sections 1–6. Swift's `tangan.csv` has not been compared.
 
-| Language | Before | After, `--jobs 1` | After, `--jobs 2` |
-|---|---:|---:|---:|
-| C++ | 6.8 | 2.2 | 2.0 |
-| Rust | 4.7 | 1.4 | 1.3 |
-| JavaScript | 9.8 | 3.4 | 2.5 |
-| Python | 48.3 | 16.1 | 9.5 |
-| R (`--maks 9`) | 136 | 29 | 21 |
+### Benchmark scripts
 
-- C++, Rust, JavaScript, Python: median of 3 runs. R: `--maks 9` only; "Before" is a single run.
-- Outputs of the old and new code match except timings (Python, JavaScript, C++, Rust with cards 1–13; R with cards 1–9).
-- On Windows with `--jobs 4`, all six programs (including Swift) ran with cards 1–13 and printed identical results for sections 1–6. Swift's `tangan.csv` has not been compared.
-- These changes do not touch `solver/`.
+- `bench_solver.py` runs in round-robin order, rotating the starting language, and can be started from any folder.
+- `bench_analisis.py` benchmarks the six analyses and prints the Markdown tables used in this file and in [ANALYSIS.md](ANALYSIS.md).
 
 ## ⚠️ Limitations
 
+### Search
+
 - With `--maks-solusi`, each printed expression is the shortest found before the search stopped.
-- Extreme inputs may miss solutions: C++, Rust, and Swift skip overflowing operations; R skips results above 2^53 and bitwise operations above 2^31.
+
+### Numeric range
+
+Extreme intermediate values may cause solutions to be missed.
+
+| Language | What is skipped |
+|---|---|
+| C++, Rust, Swift | Operations that overflow |
+| R | Results above 2^53; bitwise operations above 2^31 |
+
+### Differences between languages
+
+All operators, `--maks-solusi 0`, unique solutions.
+
+Reference (Python and JavaScript):
+
+| Case | Unique solutions |
+|---|---:|
+| `1 2 3 4`, target 1 | 79,970 |
+| `7 2 9 4`, target -3 | 5,699 |
+| `3 4 9 10`, target 24 | 83,722 |
+
+Solutions missing compared with the reference:
+
+| Language | `1 2 3 4`, target 1 | `7 2 9 4`, target -3 | `3 4 9 10`, target 24 |
+|---|---:|---:|---:|
+| C++ | 0 | 0 | 86 |
+| Rust | 0 | 0 | 86 |
+| Swift | 3 | 8 | 180 |
+| R | 12 | 8 | 229 |
+
+**Cause**
+
+- The missing solutions examined are `ceil` expressions over very small fractions, such as `ceil((1 / (2 * 4)!) ^ 3!)`, whose denominators exceed the numeric range.
+- **C++, Rust:** 86 fewer than Python for `3 4 9 10`. Overflow is the likely cause, but it has not been investigated.
+- **R:** limited to 2^53.
+- **Swift:** limited to 64-bit `Int`. Simulating this limit in Python reproduces the first two Swift counts.
+
+**Other hands**
+
+Differences also occur with other hands. In a simulation of both limits on a random sample of 55 of the 1,820 hands (target 24):
+
+| Simulated limit | Hands with fewer solutions | Largest gap |
+|---|---:|---:|
+| Swift (64-bit) | 25 | 180 |
+| R (2^53) | 28 | 229 |
+
+**Not verified**
+
+- Equal counts do not guarantee identical lists. Lists from JavaScript, C++, Rust, and Swift have not been compared with Python's.
+- The sample results are simulations. Of the sampled hands, only `3 4 9 10` was confirmed with the Swift and R solvers (gaps of 180 and 229, as simulated). Other hands and targets were not checked.

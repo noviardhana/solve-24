@@ -7,7 +7,7 @@ Operator unary : faktorial, akar (akar kuadrat), floor, ceil
 Kelompok siap pakai: DASAR (empat operasi biasa) dan SEMUA (semuanya).
 
 Aturan dan batasan (agar hasil tetap eksak dan pencarian terkendali):
-  - Semua nilai berupa Fraction, jadi pembagian selalu eksak.
+  - Semua nilai berupa pecahan (p, q) bilangan bulat, jadi pembagian selalu eksak.
   - pangkat: eksponen harus bilangan bulat, |eksponen| <= MAKS_EKSPONEN; a^1 dan
     1^b dilewati karena hanya mengulang nilai yang sama.
   - modulo, fpb, kpk, xor, dan, atau: operand harus bilangan bulat >= 0
@@ -31,9 +31,8 @@ Pemakaian:
 """
 import argparse
 from collections import namedtuple
-from fractions import Fraction
 from itertools import combinations, product
-from math import ceil, factorial, floor, gcd, isqrt, lcm, log10
+from math import factorial, gcd, isqrt, lcm, log10
 
 Node = namedtuple("Node", "nilai op operand teks")
 
@@ -59,62 +58,75 @@ class _Cukup(Exception):
 
 
 # ------------------------------------------------------------ operasi nilai ---
-def _bulat_tak_negatif(a, b):
-    """Kembalikan (int(a), int(b)) jika keduanya bilangan bulat >= 0, selain itu None."""
-    if a.denominator != 1 or b.denominator != 1 or a < 0 or b < 0:
-        return None
-    return int(a), int(b)
+# Nilai disimpan sebagai tuple (p, q) yang sudah disederhanakan, dengan q > 0.
+def pecahan(p, q):
+    """Sederhanakan p/q; q tidak boleh 0."""
+    if q != 1:
+        g = gcd(p, q)
+        if q < 0:
+            g = -g
+        p //= g
+        q //= g
+    return p, q
+
+
+def terlalu_besar(v):
+    return abs(v[0]) > BATAS_NILAI * v[1]
 
 
 def hitung_pangkat(a, b):
     """Hitung a^b sesuai batasan modul; None jika tidak diizinkan."""
-    if b.denominator != 1 or a == 1:
+    p, q = a
+    e, penyebut = b
+    if penyebut != 1 or p == q or abs(e) > MAKS_EKSPONEN or e == 1 or (p == 0 and e <= 0):
         return None
-    e = int(b)
-    if abs(e) > MAKS_EKSPONEN or e == 1 or (a == 0 and e <= 0):
+    if p != 0 and e * log10(abs(p / q)) > log10(BATAS_NILAI):
         return None
-    if a != 0 and e * log10(abs(float(a))) > log10(BATAS_NILAI):
-        return None
-    return a ** e
+    return (p ** e, q ** e) if e >= 0 else pecahan(q ** -e, p ** -e)
 
 
 def hitung_biner(op, a, b):
     """Hitung `a op b`; None jika tidak valid."""
+    p, q = a
+    r, s = b
     if op == "tambah":
-        return a + b
+        return pecahan(p * s + r * q, q * s)
     if op == "kurang":
-        return a - b
+        return pecahan(p * s - r * q, q * s)
     if op == "kali":
-        return a * b
+        return pecahan(p * r, q * s)
     if op == "bagi":
-        return a / b if b != 0 else None
+        return pecahan(p * s, q * r) if r else None
     if op == "pangkat":
         return hitung_pangkat(a, b)
-    pasang = _bulat_tak_negatif(a, b)
-    if pasang is None:
+    if q != 1 or s != 1 or p < 0 or r < 0:
         return None
-    i, j = pasang
     if op == "modulo":
-        return Fraction(i % j) if j > 0 else None
-    if op in ("fpb", "kpk"):
-        if i == 0 or j == 0:
-            return None
-        return Fraction(gcd(i, j) if op == "fpb" else lcm(i, j))
-    return Fraction({"xor": i ^ j, "dan": i & j, "atau": i | j}[op])
+        return (p % r, 1) if r else None
+    if op == "fpb":
+        return (gcd(p, r), 1) if p and r else None
+    if op == "kpk":
+        return (lcm(p, r), 1) if p and r else None
+    if op == "xor":
+        return p ^ r, 1
+    if op == "dan":
+        return p & r, 1
+    return p | r, 1
 
 
 def hitung_unary(op, a):
     """Hitung operator unary `op` pada `a`; None jika tidak valid atau sepele."""
+    p, q = a
     if op == "faktorial":
-        if a.denominator == 1 and 3 <= a <= MAKS_FAKTORIAL:
-            return Fraction(factorial(int(a)))
+        if q == 1 and 3 <= p <= MAKS_FAKTORIAL:
+            return factorial(p), 1
     elif op == "akar":
-        if a > 0 and a != 1:
-            rn, rd = isqrt(a.numerator), isqrt(a.denominator)
-            if rn * rn == a.numerator and rd * rd == a.denominator:
-                return Fraction(rn, rd)
-    elif a.denominator != 1:
-        return Fraction(floor(a) if op == "floor" else ceil(a))
+        if p > 0 and p != q:
+            rn, rd = isqrt(p), isqrt(q)
+            if rn * rn == p and rd * rd == q:
+                return rn, rd
+    elif q != 1:
+        return p // q + (op == "ceil"), 1
     return None
 
 
@@ -133,11 +145,11 @@ def gabung(op, x, y):
     if op == "gabung":
         if x.op not in (None, "gabung") or y.op not in (None, "gabung") or y.teks.startswith("-"):
             return None
-        nilai = Fraction(int(x.teks + y.teks))
-        return Node(nilai, "gabung", (x, y), x.teks + y.teks) if nilai <= BATAS_NILAI else None
+        nilai = int(x.teks + y.teks)
+        return Node((nilai, 1), "gabung", (x, y), x.teks + y.teks) if nilai <= BATAS_NILAI else None
 
     nilai = hitung_biner(op, x.nilai, y.nilai)
-    if nilai is None or abs(nilai) > BATAS_NILAI:
+    if nilai is None or terlalu_besar(nilai):
         return None
     if op in KOMUTATIF_ASOSIATIF:
         anak = tuple(sorted((p for t in (x, y) for p in (t.operand if t.op == op else (t,))),
@@ -162,7 +174,7 @@ def varian(n, unary):
         return hasil
     for op in unary:
         nilai = hitung_unary(op, n.nilai)
-        if nilai is not None and abs(nilai) <= BATAS_NILAI:
+        if nilai is not None and not terlalu_besar(nilai):
             teks = kurung(n) + "!" if op == "faktorial" else f"{'sqrt' if op == 'akar' else op}({n.teks})"
             hasil.append(Node(nilai, op, (n,), teks))
     return hasil
@@ -186,7 +198,7 @@ def _suku(b, tanda):
     if b.jenis == "S":
         return [(tanda * s, t) for s, t in b.bagian]
     if b.neg:
-        return [(-tanda, b._replace(nilai=-b.nilai, neg=False))]
+        return [(-tanda, b._replace(nilai=(-b.nilai[0], b.nilai[1]), neg=False))]
     return [(tanda, b)]
 
 
@@ -194,31 +206,39 @@ def _faktor(b, pangkat):
     """(faktor-faktor, tanda terbalik?) yang disumbangkan `b` ke sebuah rantai */."""
     if b.jenis == "P":
         return [(pangkat * e, t) for e, t in b.bagian], b.neg
-    if b.jenis == "S" and b.nilai <= 0:
-        balik = _rangkai("S", -b.nilai, [(1 if t.nilai == 0 else -s, t) for s, t in b.bagian], "+-")
-        if b.nilai < 0 or balik.kunci < b.kunci:
+    if b.jenis == "S" and b.nilai[0] <= 0:
+        p, q = b.nilai
+        balik = _rangkai("S", (-p, q), [(1 if t.nilai[0] == 0 else -s, t) for s, t in b.bagian], "+-")
+        if p < 0 or balik.kunci < b.kunci:
             return [(pangkat, balik)], True
     return [(pangkat, b)], False
 
 
-def bentuk(n):
-    """Bentuk kanonik dari node ekspresi."""
+def bentuk(n, cache):
+    """Bentuk kanonik dari node ekspresi, disimpan di `cache` menurut teksnya."""
+    b = cache.get(n.teks)
+    if b is None:
+        b = cache[n.teks] = _bentuk(n, cache)
+    return b
+
+
+def _bentuk(n, cache):
     if n.op in ("tambah", "kurang"):
         suku = []
         for i, t in enumerate(n.operand):
-            suku += _suku(bentuk(t), -1 if n.op == "kurang" and i else 1)
-        return _rangkai("S", n.nilai, [(1 if t.nilai == 0 else s, t) for s, t in suku], "+-")
+            suku += _suku(bentuk(t, cache), -1 if n.op == "kurang" and i else 1)
+        return _rangkai("S", n.nilai, [(1 if t.nilai[0] == 0 else s, t) for s, t in suku], "+-")
     if n.op in ("kali", "bagi"):
         faktor, neg = [], False
         for i, t in enumerate(n.operand):
-            f, balik = _faktor(bentuk(t), -1 if n.op == "bagi" and i else 1)
+            f, balik = _faktor(bentuk(t, cache), -1 if n.op == "bagi" and i else 1)
             faktor += f
             neg ^= balik
-        return _rangkai("P", n.nilai, [(1 if t.nilai == 1 else e, t) for e, t in faktor], "*/",
-                        neg and n.nilai != 0)
+        return _rangkai("P", n.nilai, [(1 if t.nilai[0] == t.nilai[1] else e, t) for e, t in faktor], "*/",
+                        neg and n.nilai[0] != 0)
     if n.op is None or n.op == "gabung":
         return Bentuk("a", n.nilai, n.teks, (), False)
-    args = [kunci_unik_dari(bentuk(t)) for t in n.operand]
+    args = [kunci_unik_dari(bentuk(t, cache)) for t in n.operand]
     if n.op in KOMUTATIF_ASOSIATIF:
         args.sort()
     return Bentuk("a", n.nilai, f"{n.op}({','.join(args)})", (), False)
@@ -240,6 +260,14 @@ def solve24(kartu, target=24, operator=SEMUA, maks_solusi=None):
     unary = [o for o in UNARY if o in operator]
     hasil = {}  # bentuk kanonik -> teks terpendek
     dilihat = set()
+    cache = {}
+    # Saringan penggabungan terakhir: nilai bulat yang bisa menjadi target lewat unary.
+    asal = set()
+    if "faktorial" in unary:
+        asal.update(n for n in range(3, MAKS_FAKTORIAL + 1) if factorial(n) == target)
+    if "akar" in unary and target > 1:
+        asal.add(target * target)
+    ada_floor, ada_ceil = "floor" in unary, "ceil" in unary
 
     def pasangan(a, b):
         for op in biner:
@@ -252,14 +280,19 @@ def solve24(kartu, target=24, operator=SEMUA, maks_solusi=None):
         if op == "gabung":
             return True
         nilai = hitung_biner(op, x.nilai, y.nilai)
-        return nilai is not None and (nilai == target or any(hitung_unary(u, nilai) == target for u in unary))
+        if nilai is None:
+            return False
+        p, q = nilai
+        if q == 1:
+            return p == target or p in asal
+        return (ada_floor and p // q == target) or (ada_ceil and p // q + 1 == target)
 
     def rek(items):
         if len(items) == 1:
             n = items[0]
-            if n.nilai == target and n.teks not in dilihat:
+            if n.nilai == (target, 1) and n.teks not in dilihat:
                 dilihat.add(n.teks)
-                k = kunci_unik_dari(bentuk(n))
+                k = kunci_unik_dari(bentuk(n, cache))
                 if k not in hasil or (len(n.teks), n.teks) < (len(hasil[k]), hasil[k]):
                     hasil[k] = n.teks
                 if maks_solusi and len(hasil) >= maks_solusi:
@@ -276,7 +309,7 @@ def solve24(kartu, target=24, operator=SEMUA, maks_solusi=None):
 
     # dict (bukan set) agar urutan pencarian, dan hasil saat dibatasi, selalu sama.
     awal = dict.fromkeys(tuple(sorted(c, key=lambda t: t.teks))
-            for c in product(*(varian(Node(Fraction(k), None, (), str(k)), unary) for k in kartu)))
+            for c in product(*(varian(Node((k, 1), None, (), str(k)), unary) for k in kartu)))
     try:
         for items in awal:
             rek(list(items))
