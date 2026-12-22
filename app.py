@@ -30,7 +30,7 @@ PATTERNS = {
     (4,): "Four of a kind",
 }
 PATTERN_ORDER = list(PATTERNS.values())
-GREEN, RED, BLUE, PURPLE = "#2e9e6b", "#d6584f", "#3b82c4", "#7a5bc7"
+GREEN, RED, BLUE, PURPLE = "#10b981", "#f43f5e", "#3b82f6", "#8b5cf6"
 
 st.set_page_config(page_title="24 Game Analysis", page_icon="🃏", layout="wide")
 
@@ -138,10 +138,23 @@ def show_image(path: Path) -> None:
 st.markdown(
     """
     <style>
-    .hero{padding:1.3rem 1.6rem;border-radius:16px;margin-bottom:1rem;color:#fff;
-          background:linear-gradient(120deg,#1f6f54 0%,#2f7fc1 60%,#6a4fc0 100%)}
-    .hero .judul{font-size:2rem;font-weight:700;line-height:1.2}
-    .hero .sub{opacity:.92;margin-top:.3rem}
+    .block-container{padding-top:4.5rem;max-width:1280px}
+    .hero{position:relative;overflow:hidden;padding:2rem 2.2rem;border-radius:22px;margin-bottom:1.4rem;color:#fff;
+          background:linear-gradient(125deg,#0f766e 0%,#2563eb 55%,#7c3aed 100%);
+          box-shadow:0 12px 32px rgba(37,99,235,.28)}
+    .hero::after{content:"♠ ♥ ♣ ♦";position:absolute;right:1.5rem;bottom:-.6rem;
+                 font-size:4.6rem;letter-spacing:.4rem;opacity:.14;white-space:nowrap}
+    .hero .judul{font-size:2.3rem;font-weight:800;line-height:1.15;letter-spacing:-.02em}
+    .hero .sub{opacity:.93;margin-top:.45rem;font-size:1.05rem;max-width:40rem}
+    [data-testid="stMetricValue"]{font-weight:800}
+    [data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
+    .stTabs [role="tablist"]{gap:.25rem;flex-wrap:wrap}
+    .stTabs [role="tab"]{height:2.6rem;padding:0 .7rem !important;border-radius:999px;
+                         background:rgba(128,128,128,.10)}
+    .stTabs [role="tab"][aria-selected="true"]{background:linear-gradient(120deg,#2563eb,#7c3aed)}
+    .stTabs [role="tab"][aria-selected="true"] p{color:#fff;font-weight:600}
+    .stTabs [data-baseweb="tab-highlight"],.stTabs [data-baseweb="tab-border"],
+    .stTabs .react-aria-SelectionIndicator{display:none}
     </style>
     <div class="hero">
       <div class="judul">🃏 24 Game Analysis</div>
@@ -193,14 +206,14 @@ with st.sidebar:
 solvable_pct = share(solvable, df)
 column = st.columns(5)
 metrics = [
-    ("Hand types", f"{len(df):,}", f"{len(solvable):,} solvable"),
-    ("Solvable", fmt(solvable_pct), mode.lower()),
-    ("Average solutions",
+    ("🗂️ Hand types", f"{len(df):,}", f"{len(solvable):,} solvable"),
+    ("✅ Solvable", fmt(solvable_pct), mode.lower()),
+    ("📈 Average solutions",
      f"{(solvable['jumlah_solusi'] * solvable['w']).sum() / solvable['w'].sum():.1f}" if len(solvable) else "-",
      f"max {int(df['jumlah_solusi'].max())}"),
-    ("Only 1 solution", f"{int((df['jumlah_solusi'] == 1).sum()):,}",
+    ("🎯 Only 1 solution", f"{int((df['jumlah_solusi'] == 1).sum()):,}",
      fmt(share(df[df['jumlah_solusi'] == 1], solvable)) + " of solvable"),
-    ("Needs fractions", f"{int(df['hanya_pecahan'].sum()):,}", "hand types"),
+    ("➗ Needs fractions", f"{int(df['hanya_pecahan'].sum()):,}", "hand types"),
 ]
 for k, (title, values, note) in zip(column, metrics):
     with k.container(border=True):
@@ -480,7 +493,7 @@ with tab_explore:
     t = t.sort_values(sort_key[0], ascending=sort_key[1])
     table = t[["label", "pattern", "bobot", "jumlah_solusi", "hanya_pecahan",
                "kurung_min", "kedalaman_min", "waktu_ms", "panggilan"]]
-    st.caption(f"{len(table):,} dari {len(df):,} hand types")
+    st.caption(f"{len(table):,} of {len(df):,} hand types")
     full_width(
         st.dataframe, table, hide_index=True, height=420,
         column_config={
